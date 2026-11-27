@@ -4,12 +4,14 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
 #include <optional>
+#include <string>
 #include <system_error>
 
 #include "ProjectLight/Core/Engine.h"
@@ -20,6 +22,10 @@
 #include "ProjectLight/Renderer/PrimitiveGeometry.h"
 #include "ProjectLight/Renderer/Renderer.h"
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
+
+#ifdef IMGUI_HAS_DOCK
+#include <imgui_internal.h>
+#endif
 
 namespace ProjectLight
 {
@@ -117,7 +123,7 @@ namespace ProjectLight
         }
 
         if (window.GetCursorMode() != CursorMode::Captured && isViewportFocused &&
-            input.WasKeyPressed(KeyCode::F)) {
+            input.WasKeyPressed(KeyCode::F) && m_ActiveScene->IsValid(m_SelectedEntity)) {
             const TransformComponent& selectedTransform =
                 m_ActiveScene->GetEntityTransform(m_SelectedEntity);
 
@@ -134,11 +140,24 @@ namespace ProjectLight
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-#ifdef IMGUI_HAS_DOCK
-        ImGui::DockSpaceOverViewport();
-#endif
-        m_Inspector.SetTransform(&m_ActiveScene->GetEntityTransform(m_SelectedEntity));
-        m_Inspector.OnImGuiRender();
+        SetDefaultContainerDocks();
+        const Entity previousSelection = m_SelectedEntity;
+        if (m_Hierarchy.OnImGuiRender(*m_ActiveScene, m_SelectedEntity)) {
+            m_TransformHistory.Clear();
+        }
+
+        if (!m_ActiveScene->IsValid(m_SelectedEntity)) {
+            m_SelectedEntity = {};
+        }
+
+        if (previousSelection != m_SelectedEntity && m_TransformHistory.HasActiveEdit()) {
+            if (!m_TransformHistory.CommitEdit(*m_ActiveScene)) {
+                m_TransformHistory.Clear();
+            }
+        }
+
+        m_Inspector.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, m_TransformHistory);
+        HandleHistoryShortcuts();
         m_Viewport.OnImGuiRender(m_EditorCamera.GetCamera().GetOrientation());
 
         m_Viewport.BeginRender();
@@ -250,4 +269,65 @@ namespace ProjectLight
         Log::Debug("Saved editor camera state");
     }
 
+    void EditorApplication::SetDefaultContainerDocks() {
+#ifdef IMGUI_HAS_DOCK
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        const std::string hostName = std::format("WindowOverViewport_{:08X}", viewport->ID);
+        const ImGuiID hostID = ImHashStr(hostName.c_str());
+        const ImGuiID dockspaceID = ImHashStr("DockSpace", 0, hostID);
+
+        if (ImGui::DockBuilderGetNode(dockspaceID) == nullptr) {
+            constexpr float LeftColumnRatio = 0.18F;
+            constexpr float RightColumnRatio = 0.20F;
+            constexpr float PerformanceHeightRatio = 0.18F;
+
+            ImGui::DockBuilderAddNode(dockspaceID, ImGuiDockNodeFlags_DockSpace);
+            ImGui::DockBuilderSetNodeSize(dockspaceID, viewport->WorkSize);
+
+            ImGuiID centerID = dockspaceID;
+            ImGuiID rightID = 0;
+            ImGuiID leftID = 0;
+            ImGuiID performanceID = 0;
+
+            ImGui::DockBuilderSplitNode(centerID, ImGuiDir_Right, RightColumnRatio, &rightID,
+                                        &centerID);
+            ImGui::DockBuilderSplitNode(centerID, ImGuiDir_Left,
+                                        LeftColumnRatio / (1.0F - RightColumnRatio), &leftID,
+                                        &centerID);
+            ImGui::DockBuilderSplitNode(leftID, ImGuiDir_Up, PerformanceHeightRatio, &performanceID,
+                                        &leftID);
+            ImGui::DockBuilderDockWindow("Performance", performanceID);
+            ImGui::DockBuilderDockWindow("Hierarchy", leftID);
+            ImGui::DockBuilderDockWindow("Viewport", centerID);
+            ImGui::DockBuilderDockWindow("Inspector", rightID);
+
+            ImGui::DockBuilderFinish(dockspaceID);
+        }
+
+        ImGui::DockSpaceOverViewport(dockspaceID, viewport);
+#endif
+    }
+
+    void EditorApplication::HandleHistoryShortcuts() {
+        const bool undoRequested =
+            ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal);
+        const bool redoRequested =
+            ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiInputFlags_RouteGlobal);
+        const bool alternateRedoRequested = ImGui::Shortcut(
+            ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal);
+
+        if (m_TransformHistory.HasActiveEdit() || ImGui::IsAnyItemActive() ||
+            ImGui::GetIO().WantTextInput) {
+            return;
+        }
+        if (undoRequested && m_TransformHistory.CanUndo()) {
+            if (!m_TransformHistory.Undo(*m_ActiveScene)) {
+                Log::Warn("Could not undo transform edit");
+            }
+        } else if ((redoRequested || alternateRedoRequested) && m_TransformHistory.CanRedo()) {
+            if (!m_TransformHistory.Redo(*m_ActiveScene)) {
+                Log::Warn("Could not redo transform edit");
+            }
+        }
+    }
 }

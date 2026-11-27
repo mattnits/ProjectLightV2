@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <entt/entity/entity.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
@@ -5,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <type_traits>
+#include <vector>
 
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
 #include "ProjectLight/Scene/Entity.h"
@@ -547,6 +549,60 @@ namespace ProjectLight
 
         EXPECT_THROW(static_cast<void>(scene.DuplicateEntity(Entity{})), std::invalid_argument);
         EXPECT_THROW(static_cast<void>(scene.DuplicateEntity(destroyed)), std::invalid_argument);
+    }
+
+    TEST(SceneTests, RootIterationOnEmptySceneDoesNotCallCallback) {
+        Scene scene;
+        int callbackCount = 0;
+
+        scene.ForEachRootEntity([&](Entity) { ++callbackCount; });
+
+        EXPECT_EQ(callbackCount, 0);
+    }
+
+    TEST(SceneTests, RootIterationVisitsEachRootOnceAndSkipsDescendants) {
+        Scene scene;
+        const Entity firstRoot = scene.CreateEntity("First root");
+        const Entity secondRoot = scene.CreateEntity("Second root");
+        const Entity child = scene.CreateEntity("Child");
+        const Entity grandchild = scene.CreateEntity("Grandchild");
+        ASSERT_TRUE(scene.SetParent(child, firstRoot));
+        ASSERT_TRUE(scene.SetParent(grandchild, child));
+
+        std::vector<Entity> visited;
+        scene.ForEachRootEntity([&](Entity entity) {
+            EXPECT_TRUE(scene.IsValid(entity));
+            visited.push_back(entity);
+        });
+
+        ASSERT_EQ(visited.size(), 2);
+        EXPECT_EQ(std::count(visited.begin(), visited.end(), firstRoot), 1);
+        EXPECT_EQ(std::count(visited.begin(), visited.end(), secondRoot), 1);
+    }
+
+    TEST(SceneTests, RootIterationReflectsParentingDetachmentAndDestruction) {
+        Scene scene;
+        const Entity parent = scene.CreateEntity();
+        const Entity child = scene.CreateEntity();
+        ASSERT_TRUE(scene.SetParent(child, parent));
+
+        std::vector<Entity> visited;
+        const auto collectRoot = [&](Entity entity) { visited.push_back(entity); };
+        scene.ForEachRootEntity(collectRoot);
+        ASSERT_EQ(visited.size(), 1);
+        EXPECT_EQ(visited.front(), parent);
+
+        ASSERT_TRUE(scene.ClearParent(child));
+        visited.clear();
+        scene.ForEachRootEntity(collectRoot);
+        ASSERT_EQ(visited.size(), 2);
+        EXPECT_EQ(std::count(visited.begin(), visited.end(), child), 1);
+
+        ASSERT_TRUE(scene.DestroyEntity(parent));
+        visited.clear();
+        scene.ForEachRootEntity(collectRoot);
+        ASSERT_EQ(visited.size(), 1);
+        EXPECT_EQ(visited.front(), child);
     }
 
     TEST(SceneTests, RenderIterationSkipsEntitiesWithoutUsableMesh) {

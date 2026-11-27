@@ -5,6 +5,8 @@
 #include "ProjectLight/Core/Application.h"
 #include "ProjectLight/Core/Timestep.h"
 #include "ProjectLight/Editor/Camera/EditorCamera.h"
+#include "ProjectLight/Editor/History/TransformHistory.h"
+#include "ProjectLight/Editor/Panels/HierarchyPanel.h"
 #include "ProjectLight/Editor/Panels/InspectorPanel.h"
 #include "ProjectLight/Editor/Panels/PerformancePanel.h"
 #include "ProjectLight/Editor/Panels/ViewportPanel.h"
@@ -33,16 +35,21 @@ namespace ProjectLight
         void UpdateCapturedCameraControls(Timestep timestep, const Input& input);
         void LoadEditorCameraState();
         void SaveEditorCameraState() const;
+        void SetDefaultContainerDocks();
+        void HandleHistoryShortcuts();
 
         Engine& m_Engine;
         Shader m_MeshShader;
         Mesh m_CubeMesh;
         std::unique_ptr<Scene> m_ActiveScene;
         Entity m_SelectedEntity;
+        TransformHistory m_TransformHistory;
 
         InspectorPanel m_Inspector;
         ViewportPanel m_Viewport;
         PerformancePanel m_PerformancePanel;
+        HierarchyPanel m_Hierarchy;
+
         Timestep m_LastTimestep;
         EditorCamera m_EditorCamera;
         GridRenderer m_GridRenderer;

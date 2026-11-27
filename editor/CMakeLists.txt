@@ -8,6 +8,8 @@ add_executable(ProjectLightEditor
     src/Renderer/GridRenderer.cpp
     src/Widgets/CameraOrientationWidget.cpp
     src/Panels/PerformancePanel.cpp
+    src/Panels/HierarchyPanel.cpp
+    src/History/TransformHistory.cpp
 )
 
 target_include_directories(ProjectLightEditor

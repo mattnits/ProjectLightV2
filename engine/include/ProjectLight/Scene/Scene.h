@@ -10,12 +10,12 @@
 
 #include "ProjectLight/Core/UUID.h"
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
+#include "ProjectLight/Scene/Components/RelationshipComponent.h"
 #include "ProjectLight/Scene/Components/TransformComponent.h"
 #include "ProjectLight/Scene/Entity.h"
 
 namespace ProjectLight
 {
-    struct RelationshipComponent;
     struct TagComponent;
     struct UUIDComponent;
 
@@ -113,6 +113,21 @@ namespace ProjectLight
                 const Entity entity{handle, *this};
                 const glm::mat4 worldMatrix = GetWorldTransformMatrix(entity);
                 function(*meshRenderer.MeshResource, worldMatrix);
+            }
+        }
+
+        template <typename Function> void ForEachRootEntity(Function&& function) {
+            auto view = m_Registry.view<RelationshipComponent>();
+
+            for (const entt::entity handle : view) {
+                const RelationshipComponent& relationship =
+                    m_Registry.get<RelationshipComponent>(handle);
+
+                if (relationship.Parent != entt::null) {
+                    continue;
+                }
+
+                function(Entity{handle, *this});
             }
         }
 

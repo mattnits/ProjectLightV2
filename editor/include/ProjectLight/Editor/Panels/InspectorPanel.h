@@ -1,18 +1,25 @@
 #pragma once
 
+#include <glm/vec3.hpp>
+#include <string>
+
 namespace ProjectLight
 {
-    struct TransformComponent;
+    class Scene;
+    class Entity;
+    class TransformHistory;
 
     class InspectorPanel
     {
     public:
         InspectorPanel() = default;
-        void SetTransform(TransformComponent* transform);
-        void OnImGuiRender();
+        void OnImGuiRender(Scene& scene, Entity entity, TransformHistory& history);
 
     private:
-        TransformComponent* m_Transform = nullptr;
+        void DrawTransformControl(const char* label, glm::vec3& value, Scene& scene, Entity entity,
+                                  TransformHistory& history);
+
+        std::string m_ActiveControl;
     };
 
 }
