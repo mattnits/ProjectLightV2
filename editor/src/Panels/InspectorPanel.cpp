@@ -60,8 +60,12 @@ namespace ProjectLight
                             scene.GetComponent<MeshRendererComponent>(entity);
 
                         ImGui::BeginDisabled(history.HasActiveEdit());
+
                         const bool before = meshRenderer.IsVisible;
-                        if (ImGui::Checkbox("Visible", &meshRenderer.IsVisible)) {
+                        ImGui::AlignTextToFramePadding();
+                        ImGui::TextUnformatted("Visible");
+                        ImGui::SameLine(110.0F);
+                        if (ImGui::Checkbox("##Visible", &meshRenderer.IsVisible)) {
                             history.RecordAppliedEdit(MeshVisibilityEdit{
                                 .Target =
                                     EntityTarget{
@@ -98,11 +102,15 @@ namespace ProjectLight
 
     void InspectorPanel::DrawTransformControl(const char* label, glm::vec3& value, Scene& scene,
                                               Entity entity, EditHistory& history) {
-
+        ImGui::PushID(label);
         const bool anotherControlIsEditing = history.HasActiveEdit() && m_ActiveControl != label;
         ImGui::BeginDisabled(anotherControlIsEditing);
         const TransformComponent before = scene.GetEntityTransform(entity);
-        ImGui::DragFloat3(label, glm::value_ptr(value), 0.1F);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label);
+        ImGui::SameLine(110.0F);
+        ImGui::SetNextItemWidth(-1.0F);
+        ImGui::DragFloat3("##Value", glm::value_ptr(value), 0.1F);
 
         if (ImGui::IsItemActivated() && !history.HasActiveEdit()) {
             if (history.BeginEdit(scene, entity, before)) {
@@ -129,15 +137,21 @@ namespace ProjectLight
         }
 
         ImGui::EndDisabled();
+        ImGui::PopID();
     }
 
     void InspectorPanel::DrawNameControl(Scene& scene, Entity entity, EditHistory& history) {
+        ImGui::PushID("Name");
         const bool anotherControlIsEditing = history.HasActiveEdit() && m_ActiveControl != "Name";
         ImGui::BeginDisabled(anotherControlIsEditing);
 
         const std::string before = scene.GetEntityName(entity);
         std::string buffer = before;
-        const bool changed = ImGui::InputText("Name", &buffer);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Name");
+        ImGui::SameLine(110.0F);
+        ImGui::SetNextItemWidth(-1.0F);
+        const bool changed = ImGui::InputText("##Value", &buffer);
 
         if (ImGui::IsItemActivated() && !history.HasActiveEdit()) {
             if (history.BeginEdit(scene, entity, before)) {
@@ -169,5 +183,6 @@ namespace ProjectLight
         }
 
         ImGui::EndDisabled();
+        ImGui::PopID();
     }
 }
