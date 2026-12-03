@@ -143,20 +143,20 @@ namespace ProjectLight
         SetDefaultContainerDocks();
         const Entity previousSelection = m_SelectedEntity;
         if (m_Hierarchy.OnImGuiRender(*m_ActiveScene, m_SelectedEntity)) {
-            m_TransformHistory.Clear();
+            m_EditHistory.Clear();
         }
 
         if (!m_ActiveScene->IsValid(m_SelectedEntity)) {
             m_SelectedEntity = {};
         }
 
-        if (previousSelection != m_SelectedEntity && m_TransformHistory.HasActiveEdit()) {
-            if (!m_TransformHistory.CommitEdit(*m_ActiveScene)) {
-                m_TransformHistory.Clear();
+        if (previousSelection != m_SelectedEntity && m_EditHistory.HasActiveEdit()) {
+            if (!m_EditHistory.CommitEdit(*m_ActiveScene)) {
+                m_EditHistory.Clear();
             }
         }
 
-        m_Inspector.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, m_TransformHistory);
+        m_Inspector.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, m_EditHistory);
         HandleHistoryShortcuts();
         m_Viewport.OnImGuiRender(m_EditorCamera.GetCamera().GetOrientation());
 
@@ -316,16 +316,16 @@ namespace ProjectLight
         const bool alternateRedoRequested = ImGui::Shortcut(
             ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal);
 
-        if (m_TransformHistory.HasActiveEdit() || ImGui::IsAnyItemActive() ||
+        if (m_EditHistory.HasActiveEdit() || ImGui::IsAnyItemActive() ||
             ImGui::GetIO().WantTextInput) {
             return;
         }
-        if (undoRequested && m_TransformHistory.CanUndo()) {
-            if (!m_TransformHistory.Undo(*m_ActiveScene)) {
+        if (undoRequested && m_EditHistory.CanUndo()) {
+            if (!m_EditHistory.Undo(*m_ActiveScene)) {
                 Log::Warn("Could not undo transform edit");
             }
-        } else if ((redoRequested || alternateRedoRequested) && m_TransformHistory.CanRedo()) {
-            if (!m_TransformHistory.Redo(*m_ActiveScene)) {
+        } else if ((redoRequested || alternateRedoRequested) && m_EditHistory.CanRedo()) {
+            if (!m_EditHistory.Redo(*m_ActiveScene)) {
                 Log::Warn("Could not redo transform edit");
             }
         }

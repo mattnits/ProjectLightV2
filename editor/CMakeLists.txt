@@ -9,7 +9,7 @@ add_executable(ProjectLightEditor
     src/Widgets/CameraOrientationWidget.cpp
     src/Panels/PerformancePanel.cpp
     src/Panels/HierarchyPanel.cpp
-    src/History/TransformHistory.cpp
+    src/History/EditHistory.cpp
 )
 
 target_include_directories(ProjectLightEditor

@@ -5,7 +5,7 @@
 #include "ProjectLight/Core/Application.h"
 #include "ProjectLight/Core/Timestep.h"
 #include "ProjectLight/Editor/Camera/EditorCamera.h"
-#include "ProjectLight/Editor/History/TransformHistory.h"
+#include "ProjectLight/Editor/History/EditHistory.h"
 #include "ProjectLight/Editor/Panels/HierarchyPanel.h"
 #include "ProjectLight/Editor/Panels/InspectorPanel.h"
 #include "ProjectLight/Editor/Panels/PerformancePanel.h"
@@ -43,7 +43,7 @@ namespace ProjectLight
         Mesh m_CubeMesh;
         std::unique_ptr<Scene> m_ActiveScene;
         Entity m_SelectedEntity;
-        TransformHistory m_TransformHistory;
+        EditHistory m_EditHistory;
 
         InspectorPanel m_Inspector;
         ViewportPanel m_Viewport;

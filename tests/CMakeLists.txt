@@ -1,7 +1,7 @@
 add_executable(ProjectLightTests
     ${PROJECT_SOURCE_DIR}/editor/src/Camera/EditorCamera.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Camera/EditorCameraPersistence.cpp
-    ${PROJECT_SOURCE_DIR}/editor/src/History/TransformHistory.cpp
+    ${PROJECT_SOURCE_DIR}/editor/src/History/EditHistory.cpp
     Core/CameraTests.cpp
     Core/EnTTIntegrationTests.cpp
     Core/EngineTests.cpp
@@ -18,7 +18,7 @@ add_executable(ProjectLightTests
     Core/UUIDTests.cpp
     Editor/EditorCameraTests.cpp
     Editor/EditorCameraPersistenceTests.cpp
-    Editor/TransformHistoryTests.cpp
+    Editor/EditHistoryTests.cpp
 )
 
 target_include_directories(ProjectLightTests
