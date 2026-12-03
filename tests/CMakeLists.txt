@@ -3,6 +3,7 @@ add_executable(ProjectLightTests
     ${PROJECT_SOURCE_DIR}/editor/src/Camera/EditorCameraPersistence.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/History/EditHistory.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/History/EntityTarget.cpp
+    ${PROJECT_SOURCE_DIR}/editor/src/Panels/HierarchyPanel.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Picking/EntityPickMap.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Picking/ViewportCoords.cpp
     Core/CameraTests.cpp
@@ -25,6 +26,7 @@ add_executable(ProjectLightTests
     Editor/DuplicateEntityEditTests.cpp
     Editor/EntityPickMapTests.cpp
     Editor/EntityTargetTests.cpp
+    Editor/HierarchyPanelTests.cpp
     Editor/ViewportCoordsTests.cpp
 )
 
@@ -37,6 +39,7 @@ target_link_libraries(ProjectLightTests
     PRIVATE
         ProjectLightEngine
         GTest::gtest_main
+        imgui
 )
 
 include(GoogleTest)

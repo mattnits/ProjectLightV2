@@ -38,6 +38,7 @@ namespace ProjectLight
         void SaveEditorCameraState() const;
         void SetDefaultContainerDocks();
         void HandleHistoryShortcuts();
+        void HandleFocusShortcut();
         void DuplicateEntity(Entity source);
         void HandleViewportSelection();
 

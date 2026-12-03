@@ -7,6 +7,7 @@
 #include <format>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
@@ -54,6 +55,7 @@ namespace ProjectLight
             m_SelectedEntity, MeshRendererComponent{
                                   .MeshResource = &m_CubeMesh,
                               }));
+        m_ActiveScene->CreateEntity("No Mesh Entity");
     }
 
     void EditorApplication::OnStart() {
@@ -91,7 +93,6 @@ namespace ProjectLight
         Window& window = m_Engine.GetWindow();
 
         const bool isViewportHovered = m_Viewport.IsHovered();
-        const bool isViewportFocused = m_Viewport.IsFocused();
         const bool isAltDown =
             input.IsKeyDown(KeyCode::LeftAlt) || input.IsKeyDown(KeyCode::RightAlt);
 
@@ -124,18 +125,6 @@ namespace ProjectLight
                 m_Viewport.GetNormalizedMousePosition().value_or(glm::vec2{0.5F, 0.5F});
             const Ray mouseRay = m_EditorCamera.GetCamera().CreateViewportRay(mousePosition);
             m_EditorCamera.Dolly(scrollDelta, mouseRay.Direction);
-        }
-
-        if (window.GetCursorMode() != CursorMode::Captured && isViewportFocused &&
-            input.WasKeyPressed(KeyCode::F) && m_ActiveScene->IsValid(m_SelectedEntity)) {
-            const TransformComponent& selectedTransform =
-                m_ActiveScene->GetEntityTransform(m_SelectedEntity);
-
-            if (!m_EditorCamera.Focus(selectedTransform.Translation)) {
-                const glm::vec3& target = selectedTransform.Translation;
-                Log::Warn("Editor camera could not focus target ({}, {}, {})", target.x, target.y,
-                          target.z);
-            }
         }
     }
 
@@ -171,6 +160,7 @@ namespace ProjectLight
             m_SelectedEntity = {};
         }
         m_Viewport.OnImGuiRender(m_EditorCamera.GetCamera().GetOrientation());
+        HandleFocusShortcut();
 
         m_Viewport.BeginRender();
 
@@ -361,6 +351,32 @@ namespace ProjectLight
             }
         } else if (duplicateRequested && m_ActiveScene->IsValid(m_SelectedEntity)) {
             DuplicateEntity(m_SelectedEntity);
+        }
+    }
+
+    void EditorApplication::HandleFocusShortcut() {
+        const bool requested = ImGui::Shortcut(ImGuiKey_F, ImGuiInputFlags_RouteGlobal);
+        if (!requested || m_Engine.GetWindow().GetCursorMode() == CursorMode::Captured ||
+            ImGui::IsAnyItemActive() || ImGui::GetIO().WantTextInput ||
+            !m_ActiveScene->IsValid(m_SelectedEntity)) {
+            return;
+        }
+
+        const glm::mat4 world = m_ActiveScene->GetWorldTransformMatrix(m_SelectedEntity);
+        glm::vec3 target = glm::vec3(world[3]);
+
+        if (m_ActiveScene->HasComponent<MeshRendererComponent>(m_SelectedEntity)) {
+            const auto& renderer =
+                m_ActiveScene->GetComponent<MeshRendererComponent>(m_SelectedEntity);
+            if (renderer.MeshResource != nullptr) {
+                const BoundingBox& bounds = renderer.MeshResource->GetBounds();
+                const glm::vec3 localCenter = (bounds.Minimum + bounds.Maximum) * 0.5F;
+                target = glm::vec3(world * glm::vec4(localCenter, 1.0F));
+            }
+        }
+        if (!m_EditorCamera.Focus(target)) {
+            Log::Warn("Editor camera could not focus target ({}, {}, {})", target.x, target.y,
+                      target.z);
         }
     }
 
