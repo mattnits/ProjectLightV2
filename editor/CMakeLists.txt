@@ -11,6 +11,8 @@ add_executable(ProjectLightEditor
     src/Panels/ViewportPanel.cpp
     src/Picking/EntityPickMap.cpp
     src/Widgets/CameraOrientationWidget.cpp
+    src/Picking/ViewportCoords.cpp
+    src/History/EntityTarget.cpp
 )
 
 target_include_directories(ProjectLightEditor

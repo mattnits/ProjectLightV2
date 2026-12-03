@@ -17,7 +17,9 @@
 #include "ProjectLight/Core/Engine.h"
 #include "ProjectLight/Core/Log.h"
 #include "ProjectLight/Editor/Camera/EditorCameraPersistence.h"
+#include "ProjectLight/Editor/Picking/ViewportCoords.h"
 #include "ProjectLight/Input/Input.h"
+#include "ProjectLight/Math/BoundingBox.h"
 #include "ProjectLight/Math/Ray.h"
 #include "ProjectLight/Renderer/PrimitiveGeometry.h"
 #include "ProjectLight/Renderer/Renderer.h"
@@ -38,6 +40,8 @@ namespace ProjectLight
 
         const std::filesystem::path MeshFragmentShaderPath =
             std::filesystem::path{PROJECTLIGHT_EDITOR_SHADER_DIR} / "Mesh.frag";
+
+        const glm::vec3 SelectionColor{1.0F, 0.6F, 0.1F};
     }
 
     EditorApplication::EditorApplication(Engine& engine)
@@ -142,8 +146,13 @@ namespace ProjectLight
 
         SetDefaultContainerDocks();
         const Entity previousSelection = m_SelectedEntity;
-        if (m_Hierarchy.OnImGuiRender(*m_ActiveScene, m_SelectedEntity)) {
+        Entity entityToDuplicate;
+        if (m_Hierarchy.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, entityToDuplicate)) {
             m_EditHistory.Clear();
+        }
+
+        if (m_ActiveScene->IsValid(entityToDuplicate)) {
+            DuplicateEntity(entityToDuplicate);
         }
 
         if (!m_ActiveScene->IsValid(m_SelectedEntity)) {
@@ -158,6 +167,9 @@ namespace ProjectLight
 
         m_Inspector.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, m_EditHistory);
         HandleHistoryShortcuts();
+        if (!m_ActiveScene->IsValid(m_SelectedEntity)) {
+            m_SelectedEntity = {};
+        }
         m_Viewport.OnImGuiRender(m_EditorCamera.GetCamera().GetOrientation());
 
         m_Viewport.BeginRender();
@@ -173,14 +185,6 @@ namespace ProjectLight
         m_GridRenderer.Render(m_Engine.GetRenderer(), viewProjectionMatrix,
                               m_EditorCamera.GetPivot(), gridScaleDistance);
 
-        // m_Viewport.SetPickingOutputEnabled(true);
-        // m_MeshShader.SetMatrix4("u_ViewProjection", viewProjectionMatrix);
-        // m_ActiveScene->ForEachRenderable([&](const Mesh& mesh, const glm::mat4& worldMatrix) {
-        //     m_MeshShader.SetMatrix4("u_Model", worldMatrix);
-        //     renderer.DrawIndexed(m_MeshShader, mesh.GetVertexArray(),
-        //     PrimitiveTopology::Triangles);
-        // });
-
         m_EntityPickMap.Clear();
         m_Viewport.SetPickingOutputEnabled(true);
         m_MeshShader.SetMatrix4("u_ViewProjection", viewProjectionMatrix);
@@ -192,6 +196,17 @@ namespace ProjectLight
             m_MeshShader.SetMatrix4("u_Model", worldMatrix);
 
             renderer.DrawIndexed(m_MeshShader, mesh.GetVertexArray(), PrimitiveTopology::Triangles);
+
+            if (entity == m_SelectedEntity) {
+                BoundingBox bounds = mesh.GetBounds();
+                const glm::vec3 padding =
+                    (bounds.Maximum - bounds.Minimum) * 0.005F + glm::vec3{0.001F};
+
+                bounds.Minimum -= padding;
+                bounds.Maximum += padding;
+
+                m_DebugLineRenderer.AddBoundingBox(bounds, worldMatrix, SelectionColor);
+            }
         });
 
         m_Viewport.SetPickingOutputEnabled(false);
@@ -199,6 +214,7 @@ namespace ProjectLight
 
         m_Viewport.EndRender();
 
+        HandleViewportSelection();
         m_PerformancePanel.OnImGuiRender(renderer.GetStatistics(),
                                          renderer.GetPerformanceMeasurements(), m_LastTimestep);
 
@@ -328,6 +344,8 @@ namespace ProjectLight
             ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiInputFlags_RouteGlobal);
         const bool alternateRedoRequested = ImGui::Shortcut(
             ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal);
+        const bool duplicateRequested =
+            ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_D, ImGuiInputFlags_RouteGlobal);
 
         if (m_EditHistory.HasActiveEdit() || ImGui::IsAnyItemActive() ||
             ImGui::GetIO().WantTextInput) {
@@ -335,12 +353,63 @@ namespace ProjectLight
         }
         if (undoRequested && m_EditHistory.CanUndo()) {
             if (!m_EditHistory.Undo(*m_ActiveScene)) {
-                Log::Warn("Could not undo transform edit");
+                Log::Warn("Could not undo edit");
             }
         } else if ((redoRequested || alternateRedoRequested) && m_EditHistory.CanRedo()) {
             if (!m_EditHistory.Redo(*m_ActiveScene)) {
-                Log::Warn("Could not redo transform edit");
+                Log::Warn("Could not redo edit");
+            }
+        } else if (duplicateRequested && m_ActiveScene->IsValid(m_SelectedEntity)) {
+            DuplicateEntity(m_SelectedEntity);
+        }
+    }
+
+    void EditorApplication::DuplicateEntity(Entity source) {
+        if (!m_ActiveScene->IsValid(source)) {
+            return;
+        }
+        if (m_EditHistory.HasActiveEdit() && !m_EditHistory.CommitEdit(*m_ActiveScene)) {
+            return;
+        }
+        const Entity copy = m_EditHistory.DuplicateEntity(*m_ActiveScene, source);
+        if (m_ActiveScene->IsValid(copy)) {
+            m_SelectedEntity = copy;
+        }
+    }
+
+    void EditorApplication::HandleViewportSelection() {
+        if (!m_Viewport.IsHovered() || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            return;
+        }
+        if (ImGui::GetIO().KeyAlt || ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
+            ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
+            m_Engine.GetWindow().GetCursorMode() == CursorMode::Captured) {
+            return;
+        }
+
+        const auto normalizedPosition = m_Viewport.GetNormalizedMousePosition();
+        if (!normalizedPosition) {
+            return;
+        }
+
+        const auto pixel =
+            ViewportToFramebufferPixel(*normalizedPosition, m_Viewport.GetContentSize());
+        if (!pixel) {
+            return;
+        }
+
+        const std::uint32_t pickingID = m_Viewport.ReadPickingID(pixel->x, pixel->y);
+        const Entity pickedEntity = m_EntityPickMap.Resolve(*m_ActiveScene, pickingID);
+        if (pickedEntity == m_SelectedEntity) {
+            return;
+        }
+
+        if (m_EditHistory.HasActiveEdit()) {
+            if (!m_EditHistory.CommitEdit(*m_ActiveScene)) {
+                m_EditHistory.Clear();
             }
         }
+
+        m_SelectedEntity = pickedEntity;
     }
 }

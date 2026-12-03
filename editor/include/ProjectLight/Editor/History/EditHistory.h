@@ -11,12 +11,15 @@
 namespace ProjectLight
 {
     class Scene;
+    struct DuplicateEntityEdit;
 
     class EditHistory
     {
     public:
         void RecordAppliedEdit(TransformEdit edit);
         void RecordAppliedEdit(EditorEdit edit);
+
+        [[nodiscard]] Entity DuplicateEntity(Scene& scene, Entity source);
 
         [[nodiscard]] bool Undo(Scene& scene);
         [[nodiscard]] bool Redo(Scene& scene);
@@ -26,9 +29,8 @@ namespace ProjectLight
 
         void Clear();
 
-        [[nodiscard]] bool BeginEdit(Entity entity, const TransformComponent& before);
-        [[nodiscard]] bool BeginEdit(Entity entity, const std::string& before);
-
+        [[nodiscard]] bool BeginEdit(Scene& scene, Entity entity, const TransformComponent& before);
+        [[nodiscard]] bool BeginEdit(Scene& scene, Entity entity, const std::string& before);
         [[nodiscard]] bool CommitEdit(Scene& scene);
         [[nodiscard]] bool CancelEdit(Scene& scene);
         [[nodiscard]] bool HasActiveEdit() const;
@@ -41,5 +43,7 @@ namespace ProjectLight
 
         [[nodiscard]] static bool IsUnchanged(const EditorEdit& edit);
         [[nodiscard]] static bool ApplyEdit(Scene& scene, const EditorEdit& edit, bool useBefore);
+        [[nodiscard]] static bool ApplyDuplicateEdit(Scene& scene, const DuplicateEntityEdit& edit,
+                                                     bool undo);
     };
 }

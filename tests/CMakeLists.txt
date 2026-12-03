@@ -2,7 +2,9 @@ add_executable(ProjectLightTests
     ${PROJECT_SOURCE_DIR}/editor/src/Camera/EditorCamera.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Camera/EditorCameraPersistence.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/History/EditHistory.cpp
+    ${PROJECT_SOURCE_DIR}/editor/src/History/EntityTarget.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Picking/EntityPickMap.cpp
+    ${PROJECT_SOURCE_DIR}/editor/src/Picking/ViewportCoords.cpp
     Core/CameraTests.cpp
     Core/EnTTIntegrationTests.cpp
     Core/EngineTests.cpp
@@ -20,7 +22,10 @@ add_executable(ProjectLightTests
     Editor/EditorCameraTests.cpp
     Editor/EditorCameraPersistenceTests.cpp
     Editor/EditHistoryTests.cpp
+    Editor/DuplicateEntityEditTests.cpp
     Editor/EntityPickMapTests.cpp
+    Editor/EntityTargetTests.cpp
+    Editor/ViewportCoordsTests.cpp
 )
 
 target_include_directories(ProjectLightTests

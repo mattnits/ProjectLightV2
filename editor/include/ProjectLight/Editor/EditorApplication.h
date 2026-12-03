@@ -38,6 +38,8 @@ namespace ProjectLight
         void SaveEditorCameraState() const;
         void SetDefaultContainerDocks();
         void HandleHistoryShortcuts();
+        void DuplicateEntity(Entity source);
+        void HandleViewportSelection();
 
         Engine& m_Engine;
         Shader m_MeshShader;

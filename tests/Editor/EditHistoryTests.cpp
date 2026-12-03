@@ -1,7 +1,9 @@
 #include <gtest/gtest.h>
 #include <string>
 
+#include "ProjectLight/Core/UUID.h"
 #include "ProjectLight/Editor/History/EditHistory.h"
+#include "ProjectLight/Editor/History/EntityTarget.h"
 #include "ProjectLight/Editor/History/MeshVisibilityEdit.h"
 #include "ProjectLight/Editor/History/NameEdit.h"
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
@@ -11,6 +13,10 @@ namespace ProjectLight
 {
     namespace
     {
+        EntityTarget MakeTarget(Scene& scene, Entity entity) {
+            return {.Owner = &scene, .ID = scene.GetEntityUUID(entity)};
+        }
+
         void ExpectTransform(const TransformComponent& actual, const TransformComponent& expected) {
             for (int axis = 0; axis < 3; ++axis) {
                 EXPECT_FLOAT_EQ(actual.Translation[axis], expected.Translation[axis]);
@@ -22,20 +28,23 @@ namespace ProjectLight
         void ApplyTranslation(Scene& scene, EditHistory& history, Entity entity, float x) {
             const TransformComponent before = scene.GetEntityTransform(entity);
             scene.GetEntityTransform(entity).Translation.x = x;
-            history.RecordAppliedEdit({entity, before, scene.GetEntityTransform(entity)});
+            history.RecordAppliedEdit(
+                {MakeTarget(scene, entity), before, scene.GetEntityTransform(entity)});
         }
 
         void ApplyName(Scene& scene, EditHistory& history, Entity entity, const std::string& name) {
             const std::string before = scene.GetEntityName(entity);
             scene.SetEntityName(entity, name);
-            history.RecordAppliedEdit(NameEdit{entity, before, scene.GetEntityName(entity)});
+            history.RecordAppliedEdit(
+                NameEdit{MakeTarget(scene, entity), before, scene.GetEntityName(entity)});
         }
 
         void ApplyVisibility(Scene& scene, EditHistory& history, Entity entity, bool visible) {
             MeshRendererComponent& renderer = scene.GetComponent<MeshRendererComponent>(entity);
             const bool before = renderer.IsVisible;
             renderer.IsVisible = visible;
-            history.RecordAppliedEdit(MeshVisibilityEdit{entity, before, visible});
+            history.RecordAppliedEdit(
+                MeshVisibilityEdit{MakeTarget(scene, entity), before, visible});
         }
     }
 
@@ -64,7 +73,7 @@ namespace ProjectLight
             .Scale = {5.0F, 6.0F, 7.0F},
         };
         scene.GetEntityTransform(entity) = after;
-        history.RecordAppliedEdit({entity, before, after});
+        history.RecordAppliedEdit({MakeTarget(scene, entity), before, after});
 
         EXPECT_TRUE(history.CanUndo());
         EXPECT_FALSE(history.CanRedo());
@@ -84,7 +93,7 @@ namespace ProjectLight
         Scene scene;
         EditHistory history;
         const Entity entity = scene.CreateEntity();
-        TransformEdit edit{entity, {}, {}};
+        TransformEdit edit{MakeTarget(scene, entity), {}, {}};
         edit.After.Translation.x = 5.0F;
         scene.GetEntityTransform(entity) = edit.After;
         history.RecordAppliedEdit(edit);
@@ -148,7 +157,7 @@ namespace ProjectLight
         ApplyTranslation(scene, history, entity, 1.0F);
         ASSERT_TRUE(history.Undo(scene));
         const TransformComponent current = scene.GetEntityTransform(entity);
-        history.RecordAppliedEdit({entity, current, current});
+        history.RecordAppliedEdit({MakeTarget(scene, entity), current, current});
 
         EXPECT_FALSE(history.CanUndo());
         ASSERT_TRUE(history.CanRedo());
@@ -163,10 +172,10 @@ namespace ProjectLight
         const TransformComponent initial = scene.GetEntityTransform(entity);
         scene.GetEntityTransform(entity).Rotation.y = 45.0F;
         const TransformComponent rotated = scene.GetEntityTransform(entity);
-        history.RecordAppliedEdit({entity, initial, rotated});
+        history.RecordAppliedEdit({MakeTarget(scene, entity), initial, rotated});
         scene.GetEntityTransform(entity).Scale.z = 2.0F;
         const TransformComponent scaled = scene.GetEntityTransform(entity);
-        history.RecordAppliedEdit({entity, rotated, scaled});
+        history.RecordAppliedEdit({MakeTarget(scene, entity), rotated, scaled});
 
         ASSERT_TRUE(history.Undo(scene));
         ExpectTransform(scene.GetEntityTransform(entity), rotated);
@@ -283,21 +292,21 @@ namespace ProjectLight
         const Entity first = scene.CreateEntity();
         const Entity second = scene.CreateEntity();
         TransformComponent before = scene.GetEntityTransform(first);
-        EXPECT_FALSE(history.BeginEdit(Entity{}, before));
+        EXPECT_FALSE(history.BeginEdit(scene, Entity{}, before));
         EXPECT_FALSE(history.HasActiveEdit());
-        ASSERT_TRUE(history.BeginEdit(first, before));
+        ASSERT_TRUE(history.BeginEdit(scene, first, before));
         EXPECT_TRUE(history.HasActiveEdit());
         before.Translation.x = 100.0F;
         scene.GetEntityTransform(first).Translation.x = 5.0F;
         scene.GetEntityTransform(second).Translation.x = 10.0F;
 
-        EXPECT_FALSE(history.BeginEdit(second, scene.GetEntityTransform(second)));
+        EXPECT_FALSE(history.BeginEdit(scene, second, scene.GetEntityTransform(second)));
         ASSERT_TRUE(history.CancelEdit(scene));
         EXPECT_FLOAT_EQ(scene.GetEntityTransform(first).Translation.x, 0.0F);
         EXPECT_FLOAT_EQ(scene.GetEntityTransform(second).Translation.x, 10.0F);
 
         ASSERT_TRUE(scene.DestroyEntity(first));
-        EXPECT_FALSE(history.BeginEdit(first, before));
+        EXPECT_FALSE(history.BeginEdit(scene, first, before));
         EXPECT_FALSE(history.HasActiveEdit());
     }
 
@@ -306,7 +315,7 @@ namespace ProjectLight
         EditHistory history;
         const Entity entity = scene.CreateEntity();
         const TransformComponent before = scene.GetEntityTransform(entity);
-        ASSERT_TRUE(history.BeginEdit(entity, before));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, before));
 
         for (int frame = 1; frame <= 10; ++frame) {
             scene.GetEntityTransform(entity).Translation.x = static_cast<float>(frame);
@@ -335,7 +344,7 @@ namespace ProjectLight
         ASSERT_TRUE(history.Undo(scene));
         ASSERT_TRUE(history.CanUndo());
         ASSERT_TRUE(history.CanRedo());
-        ASSERT_TRUE(history.BeginEdit(entity, scene.GetEntityTransform(entity)));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityTransform(entity)));
         scene.GetEntityTransform(entity).Translation.x = 3.0F;
 
         EXPECT_FALSE(history.CanUndo());
@@ -361,7 +370,7 @@ namespace ProjectLight
             .Scale = {2.0F, 3.0F, 4.0F},
         };
         scene.GetEntityTransform(entity) = before;
-        ASSERT_TRUE(history.BeginEdit(entity, before));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, before));
         scene.GetEntityTransform(entity) = TransformComponent{};
 
         ASSERT_TRUE(history.CancelEdit(scene));
@@ -379,13 +388,13 @@ namespace ProjectLight
         ASSERT_TRUE(history.Undo(scene));
         const TransformComponent before = scene.GetEntityTransform(entity);
 
-        ASSERT_TRUE(history.BeginEdit(entity, before));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, before));
         ASSERT_TRUE(history.CommitEdit(scene));
         EXPECT_FALSE(history.HasActiveEdit());
         EXPECT_FALSE(history.CanUndo());
         EXPECT_TRUE(history.CanRedo());
 
-        ASSERT_TRUE(history.BeginEdit(entity, before));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, before));
         scene.GetEntityTransform(entity).Translation.x = 10.0F;
         scene.GetEntityTransform(entity) = before;
         ASSERT_TRUE(history.CommitEdit(scene));
@@ -401,7 +410,7 @@ namespace ProjectLight
         const Entity entity = scene.CreateEntity();
         const Entity foreignEntity = foreignScene.CreateEntity();
         ASSERT_EQ(entity.GetHandle(), foreignEntity.GetHandle());
-        ASSERT_TRUE(history.BeginEdit(entity, scene.GetEntityTransform(entity)));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityTransform(entity)));
         scene.GetEntityTransform(entity).Translation.x = 5.0F;
 
         EXPECT_FALSE(history.CommitEdit(foreignScene));
@@ -418,7 +427,7 @@ namespace ProjectLight
         Scene scene;
         EditHistory history;
         const Entity entity = scene.CreateEntity();
-        ASSERT_TRUE(history.BeginEdit(entity, scene.GetEntityTransform(entity)));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityTransform(entity)));
         ASSERT_TRUE(scene.DestroyEntity(entity));
         const Entity replacement = scene.CreateEntity();
         scene.GetEntityTransform(replacement).Translation.x = 20.0F;
@@ -429,7 +438,7 @@ namespace ProjectLight
         EXPECT_FLOAT_EQ(scene.GetEntityTransform(replacement).Translation.x, 20.0F);
         history.Clear();
         EXPECT_FALSE(history.HasActiveEdit());
-        ASSERT_TRUE(history.BeginEdit(replacement, scene.GetEntityTransform(replacement)));
+        ASSERT_TRUE(history.BeginEdit(scene, replacement, scene.GetEntityTransform(replacement)));
         ASSERT_TRUE(history.CancelEdit(scene));
     }
 
@@ -440,7 +449,7 @@ namespace ProjectLight
         ApplyTranslation(scene, history, entity, 1.0F);
         ApplyTranslation(scene, history, entity, 2.0F);
         ASSERT_TRUE(history.Undo(scene));
-        ASSERT_TRUE(history.BeginEdit(entity, scene.GetEntityTransform(entity)));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityTransform(entity)));
         scene.GetEntityTransform(entity).Translation.x = 10.0F;
 
         history.Clear();
@@ -451,7 +460,7 @@ namespace ProjectLight
         EXPECT_FLOAT_EQ(scene.GetEntityTransform(entity).Translation.x, 10.0F);
         EXPECT_FALSE(history.CommitEdit(scene));
         EXPECT_FALSE(history.CancelEdit(scene));
-        ASSERT_TRUE(history.BeginEdit(entity, scene.GetEntityTransform(entity)));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityTransform(entity)));
         scene.GetEntityTransform(entity).Translation.x = 20.0F;
         ASSERT_TRUE(history.CommitEdit(scene));
         ASSERT_TRUE(history.Undo(scene));
@@ -468,7 +477,7 @@ namespace ProjectLight
         const UUID identity = scene.GetEntityUUID(entity);
         scene.GetEntityTransform(entity).Translation.x = 7.0F;
         const TransformComponent originalTransform = scene.GetEntityTransform(entity);
-        NameEdit edit{entity, originalName, renamedName};
+        NameEdit edit{MakeTarget(scene, entity), originalName, renamedName};
         scene.SetEntityName(entity, renamedName);
         history.RecordAppliedEdit(edit);
         EXPECT_EQ(scene.GetEntityName(entity), renamedName);
@@ -595,6 +604,7 @@ namespace ProjectLight
         Scene scene;
         EditHistory history;
         const Entity entity = scene.CreateEntity("Cube");
+        const EntityTarget target = MakeTarget(scene, entity);
         ApplyName(scene, history, entity, "Player");
         ASSERT_TRUE(history.Undo(scene));
         ASSERT_TRUE(scene.DestroyEntity(entity));
@@ -605,7 +615,7 @@ namespace ProjectLight
         EXPECT_EQ(scene.GetEntityName(replacement), "Replacement");
 
         history.Clear();
-        history.RecordAppliedEdit(NameEdit{entity, "Cube", "Player"});
+        history.RecordAppliedEdit(NameEdit{target, "Cube", "Player"});
         EXPECT_FALSE(history.Undo(scene));
         EXPECT_TRUE(history.CanUndo());
         EXPECT_EQ(scene.GetEntityName(replacement), "Replacement");
@@ -643,7 +653,7 @@ namespace ProjectLight
         EditHistory history;
         const Entity entity = scene.CreateEntity("Cube");
         std::string before = scene.GetEntityName(entity);
-        ASSERT_TRUE(history.BeginEdit(entity, before));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, before));
         before = "Changed snapshot source";
 
         scene.SetEntityName(entity, "P");
@@ -668,24 +678,24 @@ namespace ProjectLight
         EditHistory history;
         const Entity first = scene.CreateEntity("First");
         const Entity second = scene.CreateEntity("Second");
-        EXPECT_FALSE(history.BeginEdit(Entity{}, std::string{"Invalid"}));
+        EXPECT_FALSE(history.BeginEdit(scene, Entity{}, std::string{"Invalid"}));
         EXPECT_FALSE(history.HasActiveEdit());
 
-        ASSERT_TRUE(history.BeginEdit(first, scene.GetEntityName(first)));
+        ASSERT_TRUE(history.BeginEdit(scene, first, scene.GetEntityName(first)));
         scene.SetEntityName(first, "Renamed first");
-        EXPECT_FALSE(history.BeginEdit(second, scene.GetEntityName(second)));
-        EXPECT_FALSE(history.BeginEdit(second, scene.GetEntityTransform(second)));
+        EXPECT_FALSE(history.BeginEdit(scene, second, scene.GetEntityName(second)));
+        EXPECT_FALSE(history.BeginEdit(scene, second, scene.GetEntityTransform(second)));
         ASSERT_TRUE(history.CancelEdit(scene));
         EXPECT_EQ(scene.GetEntityName(first), "First");
         EXPECT_EQ(scene.GetEntityName(second), "Second");
 
-        ASSERT_TRUE(history.BeginEdit(first, scene.GetEntityTransform(first)));
+        ASSERT_TRUE(history.BeginEdit(scene, first, scene.GetEntityTransform(first)));
         scene.GetEntityTransform(first).Translation.x = 5.0F;
-        EXPECT_FALSE(history.BeginEdit(second, scene.GetEntityName(second)));
+        EXPECT_FALSE(history.BeginEdit(scene, second, scene.GetEntityName(second)));
         ASSERT_TRUE(history.CancelEdit(scene));
         EXPECT_FLOAT_EQ(scene.GetEntityTransform(first).Translation.x, 0.0F);
         ASSERT_TRUE(scene.DestroyEntity(first));
-        EXPECT_FALSE(history.BeginEdit(first, std::string{"First"}));
+        EXPECT_FALSE(history.BeginEdit(scene, first, std::string{"First"}));
         EXPECT_FALSE(history.HasActiveEdit());
     }
 
@@ -696,7 +706,7 @@ namespace ProjectLight
         ApplyTranslation(scene, history, entity, 5.0F);
         ApplyName(scene, history, entity, "Player");
         ASSERT_TRUE(history.Undo(scene));
-        ASSERT_TRUE(history.BeginEdit(entity, scene.GetEntityName(entity)));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityName(entity)));
         scene.SetEntityName(entity, "Cancelled name");
 
         EXPECT_FALSE(history.CanUndo());
@@ -725,13 +735,13 @@ namespace ProjectLight
         ApplyTranslation(scene, history, entity, 5.0F);
         ASSERT_TRUE(history.Undo(scene));
 
-        ASSERT_TRUE(history.BeginEdit(entity, scene.GetEntityName(entity)));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityName(entity)));
         ASSERT_TRUE(history.CommitEdit(scene));
         EXPECT_FALSE(history.HasActiveEdit());
         EXPECT_FALSE(history.CanUndo());
         EXPECT_TRUE(history.CanRedo());
 
-        ASSERT_TRUE(history.BeginEdit(entity, scene.GetEntityName(entity)));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityName(entity)));
         scene.SetEntityName(entity, "Temporary name");
         scene.SetEntityName(entity, "Cube");
         ASSERT_TRUE(history.CommitEdit(scene));
@@ -748,7 +758,7 @@ namespace ProjectLight
         const Entity entity = scene.CreateEntity("Cube");
         const Entity foreignEntity = foreignScene.CreateEntity("Foreign");
         ASSERT_EQ(entity.GetHandle(), foreignEntity.GetHandle());
-        ASSERT_TRUE(history.BeginEdit(entity, scene.GetEntityName(entity)));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityName(entity)));
         scene.SetEntityName(entity, "Player");
 
         EXPECT_FALSE(history.CommitEdit(foreignScene));
@@ -766,7 +776,7 @@ namespace ProjectLight
         Scene scene;
         EditHistory history;
         const Entity entity = scene.CreateEntity("Cube");
-        ASSERT_TRUE(history.BeginEdit(entity, scene.GetEntityName(entity)));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityName(entity)));
         scene.SetEntityName(entity, "Player");
         ASSERT_TRUE(scene.DestroyEntity(entity));
         const Entity replacement = scene.CreateEntity("Replacement");
@@ -777,7 +787,7 @@ namespace ProjectLight
         EXPECT_EQ(scene.GetEntityName(replacement), "Replacement");
         history.Clear();
         EXPECT_FALSE(history.HasActiveEdit());
-        ASSERT_TRUE(history.BeginEdit(replacement, scene.GetEntityTransform(replacement)));
+        ASSERT_TRUE(history.BeginEdit(scene, replacement, scene.GetEntityTransform(replacement)));
         scene.GetEntityTransform(replacement).Translation.x = 10.0F;
         ASSERT_TRUE(history.CommitEdit(scene));
         ASSERT_TRUE(history.Undo(scene));
@@ -792,7 +802,7 @@ namespace ProjectLight
         ApplyTranslation(scene, history, entity, 5.0F);
         ApplyName(scene, history, entity, "Player");
         ASSERT_TRUE(history.Undo(scene));
-        ASSERT_TRUE(history.BeginEdit(entity, scene.GetEntityName(entity)));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityName(entity)));
         scene.SetEntityName(entity, "Kept name");
 
         history.Clear();
@@ -804,7 +814,7 @@ namespace ProjectLight
         EXPECT_FLOAT_EQ(scene.GetEntityTransform(entity).Translation.x, 5.0F);
         EXPECT_FALSE(history.CommitEdit(scene));
         EXPECT_FALSE(history.CancelEdit(scene));
-        ASSERT_TRUE(history.BeginEdit(entity, scene.GetEntityName(entity)));
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityName(entity)));
         scene.SetEntityName(entity, "Next name");
         ASSERT_TRUE(history.CommitEdit(scene));
         ASSERT_TRUE(history.Undo(scene));
@@ -958,6 +968,7 @@ namespace ProjectLight
         Scene scene;
         EditHistory history;
         const Entity entity = scene.CreateEntity();
+        const EntityTarget target = MakeTarget(scene, entity);
         static_cast<void>(scene.AddComponent<MeshRendererComponent>(entity));
         ApplyVisibility(scene, history, entity, false);
         ASSERT_TRUE(history.Undo(scene));
@@ -968,9 +979,147 @@ namespace ProjectLight
         EXPECT_FALSE(history.Redo(scene));
         EXPECT_TRUE(scene.GetComponent<MeshRendererComponent>(replacement).IsVisible);
         history.Clear();
-        history.RecordAppliedEdit(MeshVisibilityEdit{entity, false, true});
+        history.RecordAppliedEdit(MeshVisibilityEdit{target, false, true});
         EXPECT_FALSE(history.Undo(scene));
         EXPECT_TRUE(scene.GetComponent<MeshRendererComponent>(replacement).IsVisible);
+    }
+
+    TEST(EditHistoryTests, MixedEditsUndoOnRecreatedEntityWithOriginalUUID) {
+        Scene scene;
+        EditHistory history;
+        const Entity original = scene.CreateEntity("Cube");
+        const UUID id = scene.GetEntityUUID(original);
+        static_cast<void>(scene.AddComponent<MeshRendererComponent>(original));
+        ApplyTranslation(scene, history, original, 5.0F);
+        ApplyName(scene, history, original, "Player");
+        ApplyVisibility(scene, history, original, false);
+        ASSERT_TRUE(scene.DestroyEntity(original));
+        const Entity restored = scene.CreateEntityWithUUID(id, "Player");
+        scene.GetEntityTransform(restored).Translation.x = 5.0F;
+        scene.AddComponent<MeshRendererComponent>(restored).IsVisible = false;
+
+        ASSERT_TRUE(history.Undo(scene));
+        EXPECT_TRUE(scene.GetComponent<MeshRendererComponent>(restored).IsVisible);
+        ASSERT_TRUE(history.Undo(scene));
+        EXPECT_EQ(scene.GetEntityName(restored), "Cube");
+        ASSERT_TRUE(history.Undo(scene));
+        EXPECT_FLOAT_EQ(scene.GetEntityTransform(restored).Translation.x, 0.0F);
+        EXPECT_FALSE(history.CanUndo());
+        EXPECT_FALSE(original.IsValid());
+        EXPECT_NE(restored.GetHandle(), original.GetHandle());
+        ASSERT_TRUE(history.Redo(scene));
+        ASSERT_TRUE(history.Redo(scene));
+        ASSERT_TRUE(history.Redo(scene));
+        EXPECT_FLOAT_EQ(scene.GetEntityTransform(restored).Translation.x, 5.0F);
+        EXPECT_EQ(scene.GetEntityName(restored), "Player");
+        EXPECT_FALSE(scene.GetComponent<MeshRendererComponent>(restored).IsVisible);
+    }
+
+    TEST(EditHistoryTests, MixedEditsRedoOnEntityRecreatedAfterUndo) {
+        Scene scene;
+        EditHistory history;
+        const Entity original = scene.CreateEntity("Cube");
+        const UUID id = scene.GetEntityUUID(original);
+        static_cast<void>(scene.AddComponent<MeshRendererComponent>(original));
+        ApplyTranslation(scene, history, original, 5.0F);
+        ApplyName(scene, history, original, "Player");
+        ApplyVisibility(scene, history, original, false);
+        ASSERT_TRUE(history.Undo(scene));
+        ASSERT_TRUE(history.Undo(scene));
+        ASSERT_TRUE(history.Undo(scene));
+        ASSERT_TRUE(scene.DestroyEntity(original));
+        const Entity restored = scene.CreateEntityWithUUID(id, "Cube");
+        static_cast<void>(scene.AddComponent<MeshRendererComponent>(restored));
+
+        ASSERT_TRUE(history.Redo(scene));
+        EXPECT_FLOAT_EQ(scene.GetEntityTransform(restored).Translation.x, 5.0F);
+        ASSERT_TRUE(history.Redo(scene));
+        EXPECT_EQ(scene.GetEntityName(restored), "Player");
+        ASSERT_TRUE(history.Redo(scene));
+        EXPECT_FALSE(scene.GetComponent<MeshRendererComponent>(restored).IsVisible);
+        EXPECT_FALSE(history.CanRedo());
+        EXPECT_FALSE(original.IsValid());
+    }
+
+    TEST(EditHistoryTests, MatchingUUIDInForeignSceneCannotApplyAnyEditType) {
+        Scene scene;
+        Scene foreignScene;
+        EditHistory history;
+        const Entity entity = scene.CreateEntity("Cube");
+        const Entity foreign =
+            foreignScene.CreateEntityWithUUID(scene.GetEntityUUID(entity), "Foreign");
+        ASSERT_EQ(entity.GetHandle(), foreign.GetHandle());
+        static_cast<void>(scene.AddComponent<MeshRendererComponent>(entity));
+        static_cast<void>(foreignScene.AddComponent<MeshRendererComponent>(foreign));
+        foreignScene.GetEntityTransform(foreign).Translation.x = 99.0F;
+        ApplyTranslation(scene, history, entity, 5.0F);
+        ApplyName(scene, history, entity, "Player");
+        ApplyVisibility(scene, history, entity, false);
+
+        for (int index = 0; index < 3; ++index) {
+            EXPECT_FALSE(history.Undo(foreignScene));
+            ASSERT_TRUE(history.Undo(scene));
+        }
+        EXPECT_FALSE(history.CanUndo());
+        for (int index = 0; index < 3; ++index) {
+            EXPECT_FALSE(history.Redo(foreignScene));
+            ASSERT_TRUE(history.Redo(scene));
+        }
+        EXPECT_FALSE(history.CanRedo());
+        EXPECT_EQ(foreignScene.GetEntityName(foreign), "Foreign");
+        EXPECT_FLOAT_EQ(foreignScene.GetEntityTransform(foreign).Translation.x, 99.0F);
+        EXPECT_TRUE(foreignScene.GetComponent<MeshRendererComponent>(foreign).IsVisible);
+    }
+
+    TEST(EditHistoryTests, BeginRejectsEntityFromDifferentSceneForNameAndTransform) {
+        Scene scene;
+        Scene foreignScene;
+        EditHistory history;
+        const Entity entity = foreignScene.CreateEntity("Foreign");
+        const TransformComponent before = foreignScene.GetEntityTransform(entity);
+
+        EXPECT_FALSE(history.BeginEdit(scene, entity, before));
+        EXPECT_FALSE(history.HasActiveEdit());
+        EXPECT_FALSE(history.BeginEdit(scene, entity, foreignScene.GetEntityName(entity)));
+        EXPECT_FALSE(history.HasActiveEdit());
+        EXPECT_FALSE(history.CanUndo());
+        EXPECT_FALSE(history.CanRedo());
+    }
+
+    TEST(EditHistoryTests, TransformTransactionCanCommitRecreatedTarget) {
+        Scene scene;
+        EditHistory history;
+        const Entity original = scene.CreateEntity();
+        const UUID id = scene.GetEntityUUID(original);
+        ASSERT_TRUE(history.BeginEdit(scene, original, scene.GetEntityTransform(original)));
+        ASSERT_TRUE(scene.DestroyEntity(original));
+        const Entity restored = scene.CreateEntityWithUUID(id);
+        scene.GetEntityTransform(restored).Translation.x = 7.0F;
+
+        ASSERT_TRUE(history.CommitEdit(scene));
+        EXPECT_FALSE(history.HasActiveEdit());
+        ASSERT_TRUE(history.Undo(scene));
+        EXPECT_FLOAT_EQ(scene.GetEntityTransform(restored).Translation.x, 0.0F);
+        ASSERT_TRUE(history.Redo(scene));
+        EXPECT_FLOAT_EQ(scene.GetEntityTransform(restored).Translation.x, 7.0F);
+        EXPECT_FALSE(original.IsValid());
+    }
+
+    TEST(EditHistoryTests, NameTransactionCanCancelRecreatedTarget) {
+        Scene scene;
+        EditHistory history;
+        const Entity original = scene.CreateEntity("Cube");
+        const UUID id = scene.GetEntityUUID(original);
+        ASSERT_TRUE(history.BeginEdit(scene, original, scene.GetEntityName(original)));
+        ASSERT_TRUE(scene.DestroyEntity(original));
+        const Entity restored = scene.CreateEntityWithUUID(id, "Player");
+
+        ASSERT_TRUE(history.CancelEdit(scene));
+        EXPECT_EQ(scene.GetEntityName(restored), "Cube");
+        EXPECT_FALSE(history.HasActiveEdit());
+        EXPECT_FALSE(history.CanUndo());
+        EXPECT_FALSE(history.CanRedo());
+        EXPECT_FALSE(original.IsValid());
     }
 
     TEST(EditHistoryTests, DefaultInvalidTargetFailsSafely) {

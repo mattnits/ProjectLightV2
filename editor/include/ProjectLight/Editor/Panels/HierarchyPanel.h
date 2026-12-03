@@ -8,10 +8,11 @@ namespace ProjectLight
     class HierarchyPanel
     {
     public:
-        [[nodiscard]] bool OnImGuiRender(Scene& scene, Entity& selectedEntity);
+        [[nodiscard]] bool OnImGuiRender(Scene& scene, Entity& selectedEntity,
+                                         Entity& entityToDuplicate);
 
     private:
         void DrawEntityNode(Scene& scene, Entity entity, Entity& selectedEntity,
-                            Entity& entityToDelete);
+                            Entity& entityToDelete, Entity& entityToDuplicate);
     };
 }

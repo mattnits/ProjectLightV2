@@ -1,12 +1,12 @@
 #pragma once
 
-#include "ProjectLight/Scene/Entity.h"
+#include "ProjectLight/Editor/History/EntityTarget.h"
 
 namespace ProjectLight
 {
     struct MeshVisibilityEdit
     {
-        Entity Target;
+        EntityTarget Target;
         bool Before{true};
         bool After{true};
     };

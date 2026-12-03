@@ -9,6 +9,7 @@
 #include "ProjectLight/Core/Log.h"
 #include "ProjectLight/Core/UUID.h"
 #include "ProjectLight/Editor/History/EditHistory.h"
+#include "ProjectLight/Editor/History/EntityTarget.h"
 #include "ProjectLight/Editor/History/MeshVisibilityEdit.h"
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
 #include "ProjectLight/Scene/Entity.h"
@@ -62,7 +63,11 @@ namespace ProjectLight
                         const bool before = meshRenderer.IsVisible;
                         if (ImGui::Checkbox("Visible", &meshRenderer.IsVisible)) {
                             history.RecordAppliedEdit(MeshVisibilityEdit{
-                                .Target = entity,
+                                .Target =
+                                    EntityTarget{
+                                        .Owner = &scene,
+                                        .ID = scene.GetEntityUUID(entity),
+                                    },
                                 .Before = before,
                                 .After = meshRenderer.IsVisible,
                             });
@@ -100,7 +105,7 @@ namespace ProjectLight
         ImGui::DragFloat3(label, glm::value_ptr(value), 0.1F);
 
         if (ImGui::IsItemActivated() && !history.HasActiveEdit()) {
-            if (history.BeginEdit(entity, before)) {
+            if (history.BeginEdit(scene, entity, before)) {
                 m_ActiveControl = label;
             } else {
                 Log::Warn("Could not begin {} edit", label);
@@ -135,7 +140,7 @@ namespace ProjectLight
         const bool changed = ImGui::InputText("Name", &buffer);
 
         if (ImGui::IsItemActivated() && !history.HasActiveEdit()) {
-            if (history.BeginEdit(entity, before)) {
+            if (history.BeginEdit(scene, entity, before)) {
                 m_ActiveControl = "Name";
             } else {
                 Log::Warn("Could not begin name edit");

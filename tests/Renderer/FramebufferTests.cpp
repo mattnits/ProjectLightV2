@@ -1,5 +1,7 @@
 #include <GLFW/glfw3.h>
 #include <array>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <glad/glad.h>
@@ -13,6 +15,8 @@
 
 #include "ProjectLight/Core/Log.h"
 #include "ProjectLight/Editor/Picking/EntityPickMap.h"
+#include "ProjectLight/Math/BoundingBox.h"
+#include "ProjectLight/Renderer/DebugLineRenderer.h"
 #include "ProjectLight/Renderer/Framebuffer.h"
 #include "ProjectLight/Renderer/Mesh.h"
 #include "ProjectLight/Renderer/MeshData.h"
@@ -275,6 +279,150 @@ namespace ProjectLight
         EXPECT_EQ(renderScene(), 0);
         EXPECT_EQ(framebuffer.ReadPickingID(16, 16), EntityPickMap::NoEntityID);
         EXPECT_FALSE(picking.Resolve(scene, 1).IsValid());
+    }
+
+    TEST_F(FramebufferTests, MeshBoundsOutsideOriginContainEveryCoordinateExtreme) {
+        const MeshData data{
+            .Vertices =
+                {
+                    MeshVertex{.Position = {2.0F, 4.0F, 8.0F}},
+                    MeshVertex{.Position = {6.0F, 3.0F, 9.0F}},
+                    MeshVertex{.Position = {4.0F, 5.0F, 7.0F}},
+                },
+            .Indices = {0, 1, 2},
+        };
+        const Mesh mesh{data};
+
+        EXPECT_EQ(mesh.GetBounds().Minimum, (glm::vec3{2.0F, 3.0F, 7.0F}));
+        EXPECT_EQ(mesh.GetBounds().Maximum, (glm::vec3{6.0F, 5.0F, 9.0F}));
+    }
+
+    TEST_F(FramebufferTests, MeshBoundsEntirelyNegativeDoNotIncludeOrigin) {
+        const MeshData data{
+            .Vertices =
+                {
+                    MeshVertex{.Position = {-2.0F, -4.0F, -8.0F}},
+                    MeshVertex{.Position = {-6.0F, -3.0F, -9.0F}},
+                    MeshVertex{.Position = {-4.0F, -5.0F, -7.0F}},
+                },
+            .Indices = {0, 1, 2},
+        };
+        const Mesh mesh{data};
+
+        EXPECT_EQ(mesh.GetBounds().Minimum, (glm::vec3{-6.0F, -5.0F, -9.0F}));
+        EXPECT_EQ(mesh.GetBounds().Maximum, (glm::vec3{-2.0F, -3.0F, -7.0F}));
+    }
+
+    TEST_F(FramebufferTests, PlanarMeshBoundsKeepZeroThicknessAndOwnTheirValues) {
+        MeshData data = CreateTriangleData();
+        const Mesh mesh{data};
+        data.Vertices.clear();
+
+        EXPECT_EQ(mesh.GetBounds().Minimum, (glm::vec3{-0.8F, -0.8F, 0.0F}));
+        EXPECT_EQ(mesh.GetBounds().Maximum, (glm::vec3{0.8F, 0.8F, 0.0F}));
+    }
+
+    TEST_F(FramebufferTests, DebugBoxAppliesWorldTransformAndFlushDoesNotRepeatLines) {
+        Renderer renderer;
+        DebugLineRenderer lines;
+        const Framebuffer framebuffer{{32, 32, false}};
+        const BoundingBox bounds{
+            .Minimum = {-0.5F, -0.5F, -0.1F},
+            .Maximum = {0.5F, 0.5F, 0.1F},
+        };
+        glm::mat4 world = glm::translate(glm::mat4{1.0F}, glm::vec3{0.125F, 0.0625F, 0.0F});
+        world = glm::rotate(world, glm::radians(90.0F), glm::vec3{0.0F, 0.0F, 1.0F});
+        world = glm::scale(world, glm::vec3{0.75F, 0.5F, 1.0F});
+        framebuffer.Bind();
+        framebuffer.Clear(glm::vec4{0.0F});
+
+        lines.AddBoundingBox(bounds, world, glm::vec3{1.0F, 0.5F, 0.0F});
+        lines.Flush(renderer, glm::mat4{1.0F});
+
+        EXPECT_EQ(renderer.GetStatistics().DrawCalls, 1);
+        EXPECT_EQ(renderer.GetStatistics().VerticesSubmitted, 24);
+        EXPECT_EQ(bounds.Minimum, (glm::vec3{-0.5F, -0.5F, -0.1F}));
+        EXPECT_EQ(bounds.Maximum, (glm::vec3{0.5F, 0.5F, 0.1F}));
+
+        std::array<GLubyte, 32 * 32 * 4> pixels{};
+        glGetTextureImage(framebuffer.GetColorAttachmentRendererID(), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                          static_cast<GLsizei>(sizeof(pixels)), pixels.data());
+        int coloredPixels = 0;
+        std::array<int, 4> edgePixels{};
+        for (int y = 0; y < 32; ++y) {
+            for (int x = 0; x < 32; ++x) {
+                const auto offset = static_cast<std::size_t>((y * 32 + x) * 4);
+                if (pixels[offset] == 0) {
+                    continue;
+                }
+                ++coloredPixels;
+                EXPECT_EQ(pixels[offset], 255);
+                EXPECT_NEAR(pixels[offset + 1], 128, 1);
+                EXPECT_EQ(pixels[offset + 2], 0);
+                const float pixelX = static_cast<float>(x) + 0.5F;
+                const float pixelY = static_cast<float>(y) + 0.5F;
+                const bool left = std::abs(pixelX - 14.0F) <= 1.0F;
+                const bool right = std::abs(pixelX - 22.0F) <= 1.0F;
+                const bool bottom = std::abs(pixelY - 11.0F) <= 1.0F;
+                const bool top = std::abs(pixelY - 23.0F) <= 1.0F;
+                EXPECT_TRUE(left || right || bottom || top);
+                EXPECT_GE(pixelX, 13.0F);
+                EXPECT_LE(pixelX, 23.0F);
+                EXPECT_GE(pixelY, 10.0F);
+                EXPECT_LE(pixelY, 24.0F);
+                edgePixels[0] += left ? 1 : 0;
+                edgePixels[1] += right ? 1 : 0;
+                edgePixels[2] += bottom ? 1 : 0;
+                edgePixels[3] += top ? 1 : 0;
+            }
+        }
+        EXPECT_GT(coloredPixels, 20);
+        for (const int count : edgePixels) {
+            EXPECT_GE(count, 6);
+        }
+
+        framebuffer.Clear(glm::vec4{0.0F});
+        renderer.ResetStatistics();
+        lines.Flush(renderer, glm::mat4{1.0F});
+        EXPECT_EQ(renderer.GetStatistics().DrawCalls, 0);
+        glGetTextureImage(framebuffer.GetColorAttachmentRendererID(), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                          static_cast<GLsizei>(sizeof(pixels)), pixels.data());
+        EXPECT_EQ(pixels, (std::array<GLubyte, 32 * 32 * 4>{}));
+        Framebuffer::Unbind();
+    }
+
+    TEST_F(FramebufferTests, DebugBoxPreservesMeshAndBackgroundPickingPixels) {
+        Renderer renderer;
+        DebugLineRenderer lines;
+        const Framebuffer framebuffer{{32, 32, true}};
+        const Mesh mesh{CreateTriangleData()};
+        const Shader shader = CreateMeshShader();
+        framebuffer.Bind();
+        framebuffer.Clear(glm::vec4{0.0F});
+        framebuffer.SetPickingOutputEnabled(true);
+        shader.SetMatrix4("u_ViewProjection", glm::mat4{1.0F});
+        shader.SetMatrix4("u_Model", glm::mat4{1.0F});
+        shader.SetUInt("u_PickingID", 42);
+        renderer.DrawIndexed(shader, mesh.GetVertexArray(), PrimitiveTopology::Triangles);
+        std::array<std::uint32_t, 32 * 32> before{};
+        const GLuint pickingTexture = Attachment(framebuffer, GL_COLOR_ATTACHMENT1);
+        glGetTextureImage(pickingTexture, 0, GL_RED_INTEGER, GL_UNSIGNED_INT,
+                          static_cast<GLsizei>(sizeof(before)), before.data());
+        ASSERT_EQ(framebuffer.ReadPickingID(16, 16), 42);
+        ASSERT_EQ(framebuffer.ReadPickingID(0, 0), 0);
+
+        framebuffer.SetPickingOutputEnabled(false);
+        renderer.ResetStatistics();
+        lines.AddBoundingBox({.Minimum = {-0.9F, -0.9F, -0.2F}, .Maximum = {0.9F, 0.9F, -0.1F}},
+                             glm::mat4{1.0F}, glm::vec3{1.0F, 0.5F, 0.0F});
+        lines.Flush(renderer, glm::mat4{1.0F});
+        EXPECT_EQ(renderer.GetStatistics().DrawCalls, 1);
+        std::array<std::uint32_t, 32 * 32> after{};
+        glGetTextureImage(pickingTexture, 0, GL_RED_INTEGER, GL_UNSIGNED_INT,
+                          static_cast<GLsizei>(sizeof(after)), after.data());
+
+        EXPECT_EQ(after, before);
+        Framebuffer::Unbind();
     }
 
     TEST_F(FramebufferTests, DestructionReleasesFramebufferAndAllAttachments) {

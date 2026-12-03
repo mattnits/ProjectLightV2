@@ -31,6 +31,7 @@ namespace ProjectLight
         Scene& operator=(Scene&&) = delete;
 
         [[nodiscard]] Entity CreateEntity(std::string name = "Entity");
+        [[nodiscard]] Entity CreateEntityWithUUID(UUID id, std::string name = "Entity");
         [[nodiscard]] bool DestroyEntity(const Entity& entity);
         [[nodiscard]] Entity DuplicateEntity(const Entity& source);
         [[nodiscard]] bool IsValid(const Entity& entity) const;
@@ -39,6 +40,7 @@ namespace ProjectLight
         [[nodiscard]] TransformComponent& GetEntityTransform(const Entity& entity);
         [[nodiscard]] const TransformComponent& GetEntityTransform(const Entity& entity) const;
         [[nodiscard]] UUID GetEntityUUID(const Entity& entity) const;
+        [[nodiscard]] Entity FindEntityByUUID(UUID id);
         [[nodiscard]] Entity GetParent(const Entity& entity);
         [[nodiscard]] std::size_t GetChildCount(const Entity& entity) const;
         [[nodiscard]] bool SetParent(const Entity& child, const Entity& parent);

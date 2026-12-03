@@ -101,4 +101,8 @@ namespace ProjectLight
     void ViewportPanel::SetPickingOutputEnabled(bool enabled) {
         m_Framebuffer.SetPickingOutputEnabled(enabled);
     }
+
+    std::uint32_t ViewportPanel::ReadPickingID(int x, int y) const {
+        return m_Framebuffer.ReadPickingID(x, y);
+    }
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/vec2.hpp>
 #include <optional>
@@ -21,6 +22,7 @@ namespace ProjectLight
         [[nodiscard]] bool IsFocused() const;
         [[nodiscard]] bool IsHovered() const;
         [[nodiscard]] std::optional<glm::vec2> GetNormalizedMousePosition() const;
+        [[nodiscard]] std::uint32_t ReadPickingID(int x, int y) const;
 
         void SetPickingOutputEnabled(bool enabled);
 

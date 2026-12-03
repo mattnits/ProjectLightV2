@@ -2,13 +2,13 @@
 
 #include <string>
 
-#include "ProjectLight/Scene/Entity.h"
+#include "ProjectLight/Editor/History/EntityTarget.h"
 
 namespace ProjectLight
 {
     struct NameEdit
     {
-        Entity Target;
+        EntityTarget Target;
         std::string Before;
         std::string After;
     };

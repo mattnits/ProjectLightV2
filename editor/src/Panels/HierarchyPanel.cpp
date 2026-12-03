@@ -9,11 +9,13 @@
 
 namespace ProjectLight
 {
-    bool HierarchyPanel::OnImGuiRender(Scene& scene, Entity& selectedEntity) {
+    bool HierarchyPanel::OnImGuiRender(Scene& scene, Entity& selectedEntity,
+                                       Entity& entityToDuplicate) {
+        entityToDuplicate = {};
         Entity entityToDelete;
         if (ImGui::Begin("Hierarchy")) {
             scene.ForEachRootEntity([&](Entity entity) {
-                DrawEntityNode(scene, entity, selectedEntity, entityToDelete);
+                DrawEntityNode(scene, entity, selectedEntity, entityToDelete, entityToDuplicate);
             });
             if (ImGui::IsWindowHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
                 !ImGui::IsAnyItemHovered()) {
@@ -46,7 +48,7 @@ namespace ProjectLight
     }
 
     void HierarchyPanel::DrawEntityNode(Scene& scene, Entity entity, Entity& selectedEntity,
-                                        Entity& entityToDelete) {
+                                        Entity& entityToDelete, Entity& entityToDuplicate) {
         const std::string& name = scene.GetEntityName(entity);
         const std::string nodeID = std::to_string(scene.GetEntityUUID(entity).GetValue());
         const std::size_t childCount = scene.GetChildCount(entity);
@@ -69,8 +71,11 @@ namespace ProjectLight
         }
 
         if (ImGui::BeginPopupContextItem()) {
-            if (ImGui::MenuItem("Delete Entity and Children")) {
+            if (ImGui::MenuItem("Delete Entity")) {
                 entityToDelete = entity;
+            }
+            if (ImGui::MenuItem("Duplicate Entity")) {
+                entityToDuplicate = entity;
             }
 
             ImGui::EndPopup();
@@ -78,8 +83,8 @@ namespace ProjectLight
 
         if (isOpen && hasChildren) {
             for (std::size_t index = 0; index < childCount; ++index) {
-                DrawEntityNode(scene, scene.GetChild(entity, index), selectedEntity,
-                               entityToDelete);
+                DrawEntityNode(scene, scene.GetChild(entity, index), selectedEntity, entityToDelete,
+                               entityToDuplicate);
             }
 
             ImGui::TreePop();

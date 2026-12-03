@@ -4,6 +4,8 @@
 #include <utility>
 #include <variant>
 
+#include "ProjectLight/Editor/History/DuplicateEntityEdit.h"
+#include "ProjectLight/Editor/History/EntityTarget.h"
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
 #include "ProjectLight/Scene/Scene.h"
 
@@ -43,6 +45,35 @@ namespace ProjectLight
         RecordAppliedEdit(EditorEdit{std::move(edit)});
     }
 
+    Entity EditHistory::DuplicateEntity(Scene& scene, Entity source) {
+        if (HasActiveEdit() || !scene.IsValid(source)) {
+            return {};
+        }
+
+        const Entity duplicate = scene.DuplicateEntity(source);
+        try {
+            DuplicateEntityEdit edit{
+                .Target =
+                    EntityTarget{
+                        .Owner = &scene,
+                        .ID = scene.GetEntityUUID(duplicate),
+                    },
+                .Name = scene.GetEntityName(duplicate),
+                .Transform = scene.GetEntityTransform(duplicate),
+            };
+
+            if (scene.HasComponent<MeshRendererComponent>(duplicate)) {
+                edit.MeshRenderer = scene.GetComponent<MeshRendererComponent>(duplicate);
+            }
+            RecordAppliedEdit(EditorEdit{std::move(edit)});
+        } catch (...) {
+            static_cast<void>(scene.DestroyEntity(duplicate));
+            throw;
+        }
+
+        return duplicate;
+    }
+
     bool EditHistory::Undo(Scene& scene) {
         if (!CanUndo()) {
             return false;
@@ -71,13 +102,17 @@ namespace ProjectLight
         return m_ActiveEdit.has_value();
     }
 
-    bool EditHistory::BeginEdit(Entity entity, const TransformComponent& before) {
-        if (HasActiveEdit() || !entity.IsValid()) {
+    bool EditHistory::BeginEdit(Scene& scene, Entity entity, const TransformComponent& before) {
+        if (HasActiveEdit() || !scene.IsValid(entity)) {
             return false;
         }
 
         m_ActiveEdit = TransformEdit{
-            .Target = entity,
+            .Target =
+                EntityTarget{
+                    .Owner = &scene,
+                    .ID = scene.GetEntityUUID(entity),
+                },
             .Before = before,
             .After = before,
         };
@@ -85,13 +120,17 @@ namespace ProjectLight
         return true;
     }
 
-    bool EditHistory::BeginEdit(Entity entity, const std::string& before) {
-        if (HasActiveEdit() || !entity.IsValid()) {
+    bool EditHistory::BeginEdit(Scene& scene, Entity entity, const std::string& before) {
+        if (HasActiveEdit() || !scene.IsValid(entity)) {
             return false;
         }
 
         m_ActiveEdit = NameEdit{
-            .Target = entity,
+            .Target =
+                EntityTarget{
+                    .Owner = &scene,
+                    .ID = scene.GetEntityUUID(entity),
+                },
             .Before = before,
             .After = before,
         };
@@ -107,21 +146,23 @@ namespace ProjectLight
         EditorEdit edit = *m_ActiveEdit;
         const bool captured = std::visit(
             [&scene](auto& value) {
-                if (!scene.IsValid(value.Target)) {
+                const Entity entity = value.Target.Resolve(scene);
+                if (!scene.IsValid(entity)) {
                     return false;
                 }
 
                 using Edit = std::decay_t<decltype(value)>;
                 if constexpr (std::is_same_v<Edit, TransformEdit>) {
-                    value.After = scene.GetEntityTransform(value.Target);
+                    value.After = scene.GetEntityTransform(entity);
                 } else if constexpr (std::is_same_v<Edit, NameEdit>) {
-                    value.After = scene.GetEntityName(value.Target);
-                } else {
-                    if (!scene.HasComponent<MeshRendererComponent>(value.Target)) {
+                    value.After = scene.GetEntityName(entity);
+                } else if constexpr (std::is_same_v<Edit, MeshVisibilityEdit>) {
+                    if (!scene.HasComponent<MeshRendererComponent>(entity)) {
                         return false;
                     }
-
-                    value.After = scene.GetComponent<MeshRendererComponent>(value.Target).IsVisible;
+                    value.After = scene.GetComponent<MeshRendererComponent>(entity).IsVisible;
+                } else {
+                    return false;
                 }
 
                 return true;
@@ -152,7 +193,9 @@ namespace ProjectLight
             [](const auto& value) {
                 using Edit = std::decay_t<decltype(value)>;
 
-                if constexpr (std::is_same_v<Edit, TransformEdit>) {
+                if constexpr (std::is_same_v<Edit, DuplicateEntityEdit>) {
+                    return false;
+                } else if constexpr (std::is_same_v<Edit, TransformEdit>) {
                     return value.Before.Translation == value.After.Translation &&
                            value.Before.Rotation == value.After.Rotation &&
                            value.Before.Scale == value.After.Scale;
@@ -166,26 +209,61 @@ namespace ProjectLight
     bool EditHistory::ApplyEdit(Scene& scene, const EditorEdit& edit, bool useBefore) {
         return std::visit(
             [&scene, useBefore](const auto& value) {
-                if (!scene.IsValid(value.Target)) {
-                    return false;
-                }
-
                 using Edit = std::decay_t<decltype(value)>;
-                if constexpr (std::is_same_v<Edit, TransformEdit>) {
-                    scene.GetEntityTransform(value.Target) = useBefore ? value.Before : value.After;
-                } else if constexpr (std::is_same_v<Edit, NameEdit>) {
-                    scene.SetEntityName(value.Target, useBefore ? value.Before : value.After);
+
+                if constexpr (std::is_same_v<Edit, DuplicateEntityEdit>) {
+                    return ApplyDuplicateEdit(scene, value, useBefore);
                 } else {
-                    if (!scene.HasComponent<MeshRendererComponent>(value.Target)) {
+                    const Entity entity = value.Target.Resolve(scene);
+                    if (!scene.IsValid(entity)) {
                         return false;
                     }
+                    if constexpr (std::is_same_v<Edit, TransformEdit>) {
+                        scene.GetEntityTransform(entity) = useBefore ? value.Before : value.After;
+                    } else if constexpr (std::is_same_v<Edit, NameEdit>) {
+                        scene.SetEntityName(entity, useBefore ? value.Before : value.After);
+                    } else {
+                        if (!scene.HasComponent<MeshRendererComponent>(entity)) {
+                            return false;
+                        }
+                        scene.GetComponent<MeshRendererComponent>(entity).IsVisible =
+                            useBefore ? value.Before : value.After;
+                    }
 
-                    scene.GetComponent<MeshRendererComponent>(value.Target).IsVisible =
-                        useBefore ? value.Before : value.After;
+                    return true;
                 }
-
-                return true;
             },
             edit);
+    }
+
+    bool EditHistory::ApplyDuplicateEdit(Scene& scene, const DuplicateEntityEdit& edit, bool undo) {
+        if (edit.Target.Owner != &scene || !edit.Target.ID.IsValid()) {
+            return false;
+        }
+
+        const Entity existing = edit.Target.Resolve(scene);
+        if (undo) {
+            if (!scene.IsValid(existing) || scene.GetChildCount(existing) != 0) {
+                return false;
+            }
+            return scene.DestroyEntity(existing);
+        }
+        if (scene.IsValid(existing)) {
+            return false;
+        }
+
+        const Entity restored = scene.CreateEntityWithUUID(edit.Target.ID, edit.Name);
+        try {
+            scene.GetEntityTransform(restored) = edit.Transform;
+            if (edit.MeshRenderer) {
+                static_cast<void>(
+                    scene.AddComponent<MeshRendererComponent>(restored, *edit.MeshRenderer));
+            }
+        } catch (...) {
+            static_cast<void>(scene.DestroyEntity(restored));
+            throw;
+        }
+
+        return true;
     }
 }

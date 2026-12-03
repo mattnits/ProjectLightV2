@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <glm/common.hpp>
 #include <span>
 #include <stdexcept>
 
@@ -33,6 +34,12 @@ namespace ProjectLight
 
     Mesh::Mesh(const MeshData& data)
         : m_VertexBuffer(GetValidatedVertexBytes(data)), m_IndexBuffer(data.Indices) {
+        m_Bounds.Minimum = data.Vertices.front().Position;
+        m_Bounds.Maximum = data.Vertices.front().Position;
+        for (const MeshVertex& vertex : data.Vertices) {
+            m_Bounds.Minimum = glm::min(m_Bounds.Minimum, vertex.Position);
+            m_Bounds.Maximum = glm::max(m_Bounds.Maximum, vertex.Position);
+        }
         const VertexLayout layout{
             .Stride = sizeof(MeshVertex),
             .Attributes =
@@ -56,5 +63,9 @@ namespace ProjectLight
 
     const VertexArray& Mesh::GetVertexArray() const {
         return m_VertexArray;
+    }
+
+    const BoundingBox& Mesh::GetBounds() const {
+        return m_Bounds;
     }
 }
