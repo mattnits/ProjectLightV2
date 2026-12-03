@@ -20,6 +20,7 @@ namespace ProjectLight
         void SetMatrix4(std::string_view name, const glm::mat4& value) const;
         void SetFloat(std::string_view name, float value) const;
         void SetVector2(std::string_view name, const glm::vec2& value) const;
+        void SetUInt(std::string_view name, std::uint32_t value) const;
 
         Shader(const Shader&) = delete;
         Shader& operator=(const Shader&) = delete;

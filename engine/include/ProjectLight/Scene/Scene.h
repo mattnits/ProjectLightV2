@@ -10,12 +10,12 @@
 
 #include "ProjectLight/Core/UUID.h"
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
+#include "ProjectLight/Scene/Components/RelationshipComponent.h"
 #include "ProjectLight/Scene/Components/TransformComponent.h"
 #include "ProjectLight/Scene/Entity.h"
 
 namespace ProjectLight
 {
-    struct RelationshipComponent;
     struct TagComponent;
     struct UUIDComponent;
 
@@ -31,6 +31,7 @@ namespace ProjectLight
         Scene& operator=(Scene&&) = delete;
 
         [[nodiscard]] Entity CreateEntity(std::string name = "Entity");
+        [[nodiscard]] Entity CreateEntityWithUUID(UUID id, std::string name = "Entity");
         [[nodiscard]] bool DestroyEntity(const Entity& entity);
         [[nodiscard]] Entity DuplicateEntity(const Entity& source);
         [[nodiscard]] bool IsValid(const Entity& entity) const;
@@ -39,6 +40,7 @@ namespace ProjectLight
         [[nodiscard]] TransformComponent& GetEntityTransform(const Entity& entity);
         [[nodiscard]] const TransformComponent& GetEntityTransform(const Entity& entity) const;
         [[nodiscard]] UUID GetEntityUUID(const Entity& entity) const;
+        [[nodiscard]] Entity FindEntityByUUID(UUID id);
         [[nodiscard]] Entity GetParent(const Entity& entity);
         [[nodiscard]] std::size_t GetChildCount(const Entity& entity) const;
         [[nodiscard]] bool SetParent(const Entity& child, const Entity& parent);
@@ -112,7 +114,22 @@ namespace ProjectLight
 
                 const Entity entity{handle, *this};
                 const glm::mat4 worldMatrix = GetWorldTransformMatrix(entity);
-                function(*meshRenderer.MeshResource, worldMatrix);
+                function(entity, *meshRenderer.MeshResource, worldMatrix);
+            }
+        }
+
+        template <typename Function> void ForEachRootEntity(Function&& function) {
+            auto view = m_Registry.view<RelationshipComponent>();
+
+            for (const entt::entity handle : view) {
+                const RelationshipComponent& relationship =
+                    m_Registry.get<RelationshipComponent>(handle);
+
+                if (relationship.Parent != entt::null) {
+                    continue;
+                }
+
+                function(Entity{handle, *this});
             }
         }
 

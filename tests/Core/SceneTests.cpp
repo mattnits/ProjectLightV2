@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <entt/entity/entity.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
@@ -5,7 +6,9 @@
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <type_traits>
+#include <vector>
 
+#include "ProjectLight/Core/UUID.h"
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
 #include "ProjectLight/Scene/Entity.h"
 #include "ProjectLight/Scene/Scene.h"
@@ -216,6 +219,124 @@ namespace ProjectLight
         const Entity second = scene.CreateEntity();
 
         EXPECT_NE(scene.GetEntityUUID(first), scene.GetEntityUUID(second));
+    }
+
+    TEST(SceneTests, ExplicitUUIDCreationSetsIdentityNameAndRequiredDefaults) {
+        Scene scene;
+        const UUID id;
+        const Entity entity = scene.CreateEntityWithUUID(id, "Restored");
+
+        EXPECT_TRUE(scene.IsValid(entity));
+        EXPECT_EQ(scene.GetEntityUUID(entity), id);
+        EXPECT_EQ(scene.FindEntityByUUID(id), entity);
+        EXPECT_EQ(scene.GetEntityName(entity), "Restored");
+        EXPECT_EQ(scene.GetEntityTransform(entity).Translation, glm::vec3{0.0F});
+        EXPECT_EQ(scene.GetEntityTransform(entity).Rotation, glm::vec3{0.0F});
+        EXPECT_EQ(scene.GetEntityTransform(entity).Scale, glm::vec3{1.0F});
+        EXPECT_FALSE(scene.GetParent(entity).IsValid());
+        EXPECT_EQ(scene.GetChildCount(entity), 0);
+        EXPECT_FALSE(scene.HasComponent<MeshRendererComponent>(entity));
+        const Entity fresh = scene.CreateEntity();
+        EXPECT_NE(scene.GetEntityUUID(fresh), id);
+    }
+
+    TEST(SceneTests, ExplicitUUIDCreationRejectsZeroWithoutCreatingEntity) {
+        Scene scene;
+        const Entity original = scene.CreateEntity("Original");
+
+        EXPECT_THROW(static_cast<void>(scene.CreateEntityWithUUID(UUID{0})), std::invalid_argument);
+
+        std::vector<Entity> roots;
+        scene.ForEachRootEntity([&](Entity entity) { roots.push_back(entity); });
+        EXPECT_EQ(roots, (std::vector<Entity>{original}));
+        EXPECT_EQ(scene.GetEntityName(original), "Original");
+    }
+
+    TEST(SceneTests, ExplicitUUIDCreationRejectsDuplicateWithoutChangingExistingEntity) {
+        Scene scene;
+        const Entity original = scene.CreateEntity("Original");
+        const UUID id = scene.GetEntityUUID(original);
+        scene.GetEntityTransform(original).Translation.x = 7.0F;
+
+        EXPECT_THROW(static_cast<void>(scene.CreateEntityWithUUID(id, "Collision")),
+                     std::invalid_argument);
+
+        std::vector<Entity> roots;
+        scene.ForEachRootEntity([&](Entity entity) { roots.push_back(entity); });
+        EXPECT_EQ(roots, (std::vector<Entity>{original}));
+        EXPECT_EQ(scene.FindEntityByUUID(id), original);
+        EXPECT_EQ(scene.GetEntityName(original), "Original");
+        EXPECT_FLOAT_EQ(scene.GetEntityTransform(original).Translation.x, 7.0F);
+    }
+
+    TEST(SceneTests, ExplicitUUIDRecreationKeepsIdentityWithoutRevivingOldWrappers) {
+        Scene scene;
+        const Entity original = scene.CreateEntity("Original");
+        const Entity oldWrapper = original;
+        const UUID id = scene.GetEntityUUID(original);
+        ASSERT_TRUE(scene.DestroyEntity(original));
+
+        const Entity restored = scene.CreateEntityWithUUID(id);
+
+        EXPECT_EQ(scene.GetEntityUUID(restored), id);
+        EXPECT_EQ(scene.FindEntityByUUID(id), restored);
+        EXPECT_EQ(scene.GetEntityName(restored), "Entity");
+        EXPECT_TRUE(scene.IsValid(restored));
+        EXPECT_FALSE(scene.IsValid(original));
+        EXPECT_FALSE(oldWrapper.IsValid());
+        EXPECT_NE(restored.GetHandle(), original.GetHandle());
+    }
+
+    TEST(SceneTests, ExplicitUUIDCreationAllowsIndependentIdentityInDifferentScenes) {
+        Scene firstScene;
+        Scene secondScene;
+        const UUID id;
+        const Entity first = firstScene.CreateEntityWithUUID(id, "First");
+        const Entity second = secondScene.CreateEntityWithUUID(id, "Second");
+
+        EXPECT_EQ(firstScene.FindEntityByUUID(id), first);
+        EXPECT_EQ(secondScene.FindEntityByUUID(id), second);
+        EXPECT_FALSE(firstScene.IsValid(second));
+        EXPECT_FALSE(secondScene.IsValid(first));
+        ASSERT_TRUE(firstScene.DestroyEntity(first));
+        EXPECT_FALSE(firstScene.FindEntityByUUID(id).IsValid());
+        EXPECT_EQ(secondScene.FindEntityByUUID(id), second);
+    }
+
+    TEST(SceneTests, UUIDLookupFindsEntityAfterRenameAndParentChange) {
+        Scene scene;
+        const Entity entity = scene.CreateEntity("Original");
+        const Entity parent = scene.CreateEntity("Parent");
+        const UUID id = scene.GetEntityUUID(entity);
+
+        scene.SetEntityName(entity, "Renamed");
+        ASSERT_TRUE(scene.SetParent(entity, parent));
+
+        EXPECT_EQ(scene.FindEntityByUUID(id), entity);
+        EXPECT_EQ(scene.FindEntityByUUID(scene.GetEntityUUID(parent)), parent);
+    }
+
+    TEST(SceneTests, UUIDLookupRejectsZeroAndIDsAbsentFromThisScene) {
+        Scene scene;
+        Scene otherScene;
+        const Entity entity = otherScene.CreateEntity();
+
+        EXPECT_FALSE(scene.FindEntityByUUID(UUID{0}).IsValid());
+        EXPECT_FALSE(scene.FindEntityByUUID(otherScene.GetEntityUUID(entity)).IsValid());
+        static_cast<void>(scene.CreateEntity());
+        EXPECT_FALSE(scene.FindEntityByUUID(otherScene.GetEntityUUID(entity)).IsValid());
+    }
+
+    TEST(SceneTests, UUIDLookupDoesNotResolveDestroyedEntityToRecycledHandle) {
+        Scene scene;
+        const Entity entity = scene.CreateEntity();
+        const UUID id = scene.GetEntityUUID(entity);
+        ASSERT_TRUE(scene.DestroyEntity(entity));
+        const Entity replacement = scene.CreateEntity();
+
+        EXPECT_FALSE(scene.IsValid(entity));
+        EXPECT_FALSE(scene.FindEntityByUUID(id).IsValid());
+        EXPECT_EQ(scene.FindEntityByUUID(scene.GetEntityUUID(replacement)), replacement);
     }
 
     TEST(SceneTests, UUIDAccessRejectsInvalidEntity) {
@@ -549,6 +670,60 @@ namespace ProjectLight
         EXPECT_THROW(static_cast<void>(scene.DuplicateEntity(destroyed)), std::invalid_argument);
     }
 
+    TEST(SceneTests, RootIterationOnEmptySceneDoesNotCallCallback) {
+        Scene scene;
+        int callbackCount = 0;
+
+        scene.ForEachRootEntity([&](Entity) { ++callbackCount; });
+
+        EXPECT_EQ(callbackCount, 0);
+    }
+
+    TEST(SceneTests, RootIterationVisitsEachRootOnceAndSkipsDescendants) {
+        Scene scene;
+        const Entity firstRoot = scene.CreateEntity("First root");
+        const Entity secondRoot = scene.CreateEntity("Second root");
+        const Entity child = scene.CreateEntity("Child");
+        const Entity grandchild = scene.CreateEntity("Grandchild");
+        ASSERT_TRUE(scene.SetParent(child, firstRoot));
+        ASSERT_TRUE(scene.SetParent(grandchild, child));
+
+        std::vector<Entity> visited;
+        scene.ForEachRootEntity([&](Entity entity) {
+            EXPECT_TRUE(scene.IsValid(entity));
+            visited.push_back(entity);
+        });
+
+        ASSERT_EQ(visited.size(), 2);
+        EXPECT_EQ(std::count(visited.begin(), visited.end(), firstRoot), 1);
+        EXPECT_EQ(std::count(visited.begin(), visited.end(), secondRoot), 1);
+    }
+
+    TEST(SceneTests, RootIterationReflectsParentingDetachmentAndDestruction) {
+        Scene scene;
+        const Entity parent = scene.CreateEntity();
+        const Entity child = scene.CreateEntity();
+        ASSERT_TRUE(scene.SetParent(child, parent));
+
+        std::vector<Entity> visited;
+        const auto collectRoot = [&](Entity entity) { visited.push_back(entity); };
+        scene.ForEachRootEntity(collectRoot);
+        ASSERT_EQ(visited.size(), 1);
+        EXPECT_EQ(visited.front(), parent);
+
+        ASSERT_TRUE(scene.ClearParent(child));
+        visited.clear();
+        scene.ForEachRootEntity(collectRoot);
+        ASSERT_EQ(visited.size(), 2);
+        EXPECT_EQ(std::count(visited.begin(), visited.end(), child), 1);
+
+        ASSERT_TRUE(scene.DestroyEntity(parent));
+        visited.clear();
+        scene.ForEachRootEntity(collectRoot);
+        ASSERT_EQ(visited.size(), 1);
+        EXPECT_EQ(visited.front(), child);
+    }
+
     TEST(SceneTests, RenderIterationSkipsEntitiesWithoutUsableMesh) {
         Scene scene;
         static_cast<void>(scene.CreateEntity("No renderer"));
@@ -557,7 +732,7 @@ namespace ProjectLight
         static_cast<void>(scene.AddComponent<MeshRendererComponent>(unassignedMesh));
 
         int callbackCount = 0;
-        scene.ForEachRenderable([&](const auto&, const glm::mat4&) { ++callbackCount; });
+        scene.ForEachRenderable([&](Entity, const auto&, const glm::mat4&) { ++callbackCount; });
 
         EXPECT_EQ(callbackCount, 0);
     }

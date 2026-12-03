@@ -12,13 +12,22 @@
 namespace ProjectLight
 {
     Entity Scene::CreateEntity(std::string name) {
+        return CreateEntityWithUUID(UUID{}, std::move(name));
+    }
+
+    Entity Scene::CreateEntityWithUUID(UUID id, std::string name) {
+        if (!id.IsValid()) {
+            throw std::invalid_argument("Entity UUID must not be zero");
+        }
+        if (FindEntityByUUID(id).IsValid()) {
+            throw std::invalid_argument("Entity UUID already exists in this scene");
+        }
         const entt::entity handle = m_Registry.create();
         try {
-            m_Registry.emplace<UUIDComponent>(handle);
+            m_Registry.emplace<UUIDComponent>(handle, UUIDComponent{.ID = id});
             m_Registry.emplace<TagComponent>(handle, TagComponent{
                                                          .Name = std::move(name),
                                                      });
-
             m_Registry.emplace<TransformComponent>(handle);
             m_Registry.emplace<RelationshipComponent>(handle);
         } catch (...) {
@@ -109,6 +118,21 @@ namespace ProjectLight
         }
 
         return m_Registry.get<UUIDComponent>(entity.m_Handle).ID;
+    }
+
+    Entity Scene::FindEntityByUUID(UUID id) {
+        if (!id.IsValid()) {
+            return {};
+        }
+
+        const auto view = m_Registry.view<UUIDComponent>();
+        for (const entt::entity handle : view) {
+            if (view.get<UUIDComponent>(handle).ID == id) {
+                return Entity{handle, *this};
+            }
+        }
+
+        return {};
     }
 
     Entity Scene::GetParent(const Entity& entity) {

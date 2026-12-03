@@ -1,6 +1,11 @@
 add_executable(ProjectLightTests
     ${PROJECT_SOURCE_DIR}/editor/src/Camera/EditorCamera.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Camera/EditorCameraPersistence.cpp
+    ${PROJECT_SOURCE_DIR}/editor/src/History/EditHistory.cpp
+    ${PROJECT_SOURCE_DIR}/editor/src/History/EntityTarget.cpp
+    ${PROJECT_SOURCE_DIR}/editor/src/Panels/HierarchyPanel.cpp
+    ${PROJECT_SOURCE_DIR}/editor/src/Picking/EntityPickMap.cpp
+    ${PROJECT_SOURCE_DIR}/editor/src/Picking/ViewportCoords.cpp
     Core/CameraTests.cpp
     Core/EnTTIntegrationTests.cpp
     Core/EngineTests.cpp
@@ -17,6 +22,12 @@ add_executable(ProjectLightTests
     Core/UUIDTests.cpp
     Editor/EditorCameraTests.cpp
     Editor/EditorCameraPersistenceTests.cpp
+    Editor/EditHistoryTests.cpp
+    Editor/DuplicateEntityEditTests.cpp
+    Editor/EntityPickMapTests.cpp
+    Editor/EntityTargetTests.cpp
+    Editor/HierarchyPanelTests.cpp
+    Editor/ViewportCoordsTests.cpp
 )
 
 target_include_directories(ProjectLightTests
@@ -28,8 +39,39 @@ target_link_libraries(ProjectLightTests
     PRIVATE
         ProjectLightEngine
         GTest::gtest_main
+        imgui
 )
 
 include(GoogleTest)
 
 gtest_discover_tests(ProjectLightTests)
+
+option(PROJECTLIGHT_BUILD_OPENGL_TESTS "Build integration tests requiring OpenGL 4.6" OFF)
+
+if(PROJECTLIGHT_BUILD_OPENGL_TESTS)
+    add_executable(ProjectLightOpenGLTests
+        ${PROJECT_SOURCE_DIR}/editor/src/Picking/EntityPickMap.cpp
+        Renderer/FramebufferTests.cpp
+    )
+
+    target_include_directories(ProjectLightOpenGLTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/editor/include
+    )
+
+    target_compile_definitions(ProjectLightOpenGLTests PRIVATE
+        PROJECTLIGHT_TEST_MESH_SHADER_DIR=\"${PROJECT_SOURCE_DIR}/editor/assets/shaders\"
+    )
+
+    target_link_libraries(ProjectLightOpenGLTests
+        PRIVATE
+            ProjectLightEngine
+            GTest::gtest_main
+            glad
+            glfw
+    )
+
+    gtest_discover_tests(ProjectLightOpenGLTests
+        TEST_PREFIX "OpenGL."
+        PROPERTIES LABELS "opengl"
+    )
+endif()

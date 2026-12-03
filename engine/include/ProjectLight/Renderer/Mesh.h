@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ProjectLight/Math/BoundingBox.h"
 #include "ProjectLight/Renderer/IndexBuffer.h"
 #include "ProjectLight/Renderer/MeshData.h"
 #include "ProjectLight/Renderer/VertexArray.h"
@@ -18,10 +19,12 @@ namespace ProjectLight
         Mesh& operator=(Mesh&&) = delete;
 
         [[nodiscard]] const VertexArray& GetVertexArray() const;
+        [[nodiscard]] const BoundingBox& GetBounds() const;
 
     private:
         VertexBuffer m_VertexBuffer;
         IndexBuffer m_IndexBuffer;
         VertexArray m_VertexArray;
+        BoundingBox m_Bounds;
     };
 }

@@ -3,11 +3,16 @@ add_executable(ProjectLightEditor
     src/EditorApplication.cpp
     src/Camera/EditorCamera.cpp
     src/Camera/EditorCameraPersistence.cpp
-    src/Panels/InspectorPanel.cpp
-    src/Panels/ViewportPanel.cpp
+    src/History/EditHistory.cpp
     src/Renderer/GridRenderer.cpp
-    src/Widgets/CameraOrientationWidget.cpp
+    src/Panels/HierarchyPanel.cpp
+    src/Panels/InspectorPanel.cpp
     src/Panels/PerformancePanel.cpp
+    src/Panels/ViewportPanel.cpp
+    src/Picking/EntityPickMap.cpp
+    src/Widgets/CameraOrientationWidget.cpp
+    src/Picking/ViewportCoords.cpp
+    src/History/EntityTarget.cpp
 )
 
 target_include_directories(ProjectLightEditor

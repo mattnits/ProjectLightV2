@@ -4,22 +4,31 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
 #include <optional>
+#include <string>
 #include <system_error>
 
 #include "ProjectLight/Core/Engine.h"
 #include "ProjectLight/Core/Log.h"
 #include "ProjectLight/Editor/Camera/EditorCameraPersistence.h"
+#include "ProjectLight/Editor/Picking/ViewportCoords.h"
 #include "ProjectLight/Input/Input.h"
+#include "ProjectLight/Math/BoundingBox.h"
 #include "ProjectLight/Math/Ray.h"
 #include "ProjectLight/Renderer/PrimitiveGeometry.h"
 #include "ProjectLight/Renderer/Renderer.h"
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
+
+#ifdef IMGUI_HAS_DOCK
+#include <imgui_internal.h>
+#endif
 
 namespace ProjectLight
 {
@@ -32,6 +41,8 @@ namespace ProjectLight
 
         const std::filesystem::path MeshFragmentShaderPath =
             std::filesystem::path{PROJECTLIGHT_EDITOR_SHADER_DIR} / "Mesh.frag";
+
+        const glm::vec3 SelectionColor{1.0F, 0.6F, 0.1F};
     }
 
     EditorApplication::EditorApplication(Engine& engine)
@@ -44,6 +55,7 @@ namespace ProjectLight
             m_SelectedEntity, MeshRendererComponent{
                                   .MeshResource = &m_CubeMesh,
                               }));
+        m_ActiveScene->CreateEntity("No Mesh Entity");
     }
 
     void EditorApplication::OnStart() {
@@ -81,7 +93,6 @@ namespace ProjectLight
         Window& window = m_Engine.GetWindow();
 
         const bool isViewportHovered = m_Viewport.IsHovered();
-        const bool isViewportFocused = m_Viewport.IsFocused();
         const bool isAltDown =
             input.IsKeyDown(KeyCode::LeftAlt) || input.IsKeyDown(KeyCode::RightAlt);
 
@@ -115,18 +126,6 @@ namespace ProjectLight
             const Ray mouseRay = m_EditorCamera.GetCamera().CreateViewportRay(mousePosition);
             m_EditorCamera.Dolly(scrollDelta, mouseRay.Direction);
         }
-
-        if (window.GetCursorMode() != CursorMode::Captured && isViewportFocused &&
-            input.WasKeyPressed(KeyCode::F)) {
-            const TransformComponent& selectedTransform =
-                m_ActiveScene->GetEntityTransform(m_SelectedEntity);
-
-            if (!m_EditorCamera.Focus(selectedTransform.Translation)) {
-                const glm::vec3& target = selectedTransform.Translation;
-                Log::Warn("Editor camera could not focus target ({}, {}, {})", target.x, target.y,
-                          target.z);
-            }
-        }
     }
 
     void EditorApplication::OnRender() {
@@ -134,12 +133,34 @@ namespace ProjectLight
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-#ifdef IMGUI_HAS_DOCK
-        ImGui::DockSpaceOverViewport();
-#endif
-        m_Inspector.SetTransform(&m_ActiveScene->GetEntityTransform(m_SelectedEntity));
-        m_Inspector.OnImGuiRender();
+        SetDefaultContainerDocks();
+        const Entity previousSelection = m_SelectedEntity;
+        Entity entityToDuplicate;
+        if (m_Hierarchy.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, entityToDuplicate)) {
+            m_EditHistory.Clear();
+        }
+
+        if (m_ActiveScene->IsValid(entityToDuplicate)) {
+            DuplicateEntity(entityToDuplicate);
+        }
+
+        if (!m_ActiveScene->IsValid(m_SelectedEntity)) {
+            m_SelectedEntity = {};
+        }
+
+        if (previousSelection != m_SelectedEntity && m_EditHistory.HasActiveEdit()) {
+            if (!m_EditHistory.CommitEdit(*m_ActiveScene)) {
+                m_EditHistory.Clear();
+            }
+        }
+
+        m_Inspector.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, m_EditHistory);
+        HandleHistoryShortcuts();
+        if (!m_ActiveScene->IsValid(m_SelectedEntity)) {
+            m_SelectedEntity = {};
+        }
         m_Viewport.OnImGuiRender(m_EditorCamera.GetCamera().GetOrientation());
+        HandleFocusShortcut();
 
         m_Viewport.BeginRender();
 
@@ -154,16 +175,36 @@ namespace ProjectLight
         m_GridRenderer.Render(m_Engine.GetRenderer(), viewProjectionMatrix,
                               m_EditorCamera.GetPivot(), gridScaleDistance);
 
+        m_EntityPickMap.Clear();
+        m_Viewport.SetPickingOutputEnabled(true);
         m_MeshShader.SetMatrix4("u_ViewProjection", viewProjectionMatrix);
-        m_ActiveScene->ForEachRenderable([&](const Mesh& mesh, const glm::mat4& worldMatrix) {
+
+        m_ActiveScene->ForEachRenderable([&](Entity entity, const Mesh& mesh,
+                                             const glm::mat4& worldMatrix) {
+            const std::uint32_t pickingID = m_EntityPickMap.Register(entity);
+            m_MeshShader.SetUInt("u_PickingID", pickingID);
             m_MeshShader.SetMatrix4("u_Model", worldMatrix);
+
             renderer.DrawIndexed(m_MeshShader, mesh.GetVertexArray(), PrimitiveTopology::Triangles);
+
+            if (entity == m_SelectedEntity) {
+                BoundingBox bounds = mesh.GetBounds();
+                const glm::vec3 padding =
+                    (bounds.Maximum - bounds.Minimum) * 0.005F + glm::vec3{0.001F};
+
+                bounds.Minimum -= padding;
+                bounds.Maximum += padding;
+
+                m_DebugLineRenderer.AddBoundingBox(bounds, worldMatrix, SelectionColor);
+            }
         });
 
+        m_Viewport.SetPickingOutputEnabled(false);
         m_DebugLineRenderer.Flush(m_Engine.GetRenderer(), viewProjectionMatrix);
 
         m_Viewport.EndRender();
 
+        HandleViewportSelection();
         m_PerformancePanel.OnImGuiRender(renderer.GetStatistics(),
                                          renderer.GetPerformanceMeasurements(), m_LastTimestep);
 
@@ -209,7 +250,6 @@ namespace ProjectLight
 
     void EditorApplication::LoadEditorCameraState() {
         std::error_code fileError;
-
         const bool stateFileExists = std::filesystem::exists(EditorCameraStatePath, fileError);
 
         if (fileError) {
@@ -217,7 +257,6 @@ namespace ProjectLight
                       EditorCameraStatePath.string());
             return;
         }
-
         if (!stateFileExists) {
             return;
         }
@@ -230,7 +269,6 @@ namespace ProjectLight
                       EditorCameraStatePath.string());
             return;
         }
-
         if (!m_EditorCamera.SetState(*state)) {
             Log::Warn("Editor camera state file '{}' contains invalid values",
                       EditorCameraStatePath.string());
@@ -250,4 +288,144 @@ namespace ProjectLight
         Log::Debug("Saved editor camera state");
     }
 
+    void EditorApplication::SetDefaultContainerDocks() {
+#ifdef IMGUI_HAS_DOCK
+        const ImGuiViewport* viewport = ImGui::GetMainViewport();
+        const std::string hostName = std::format("WindowOverViewport_{:08X}", viewport->ID);
+        const ImGuiID hostID = ImHashStr(hostName.c_str());
+        const ImGuiID dockspaceID = ImHashStr("DockSpace", 0, hostID);
+
+        if (ImGui::DockBuilderGetNode(dockspaceID) == nullptr) {
+            constexpr float LeftColumnRatio = 0.18F;
+            constexpr float RightColumnRatio = 0.20F;
+            constexpr float PerformanceHeightRatio = 0.18F;
+
+            ImGui::DockBuilderAddNode(dockspaceID, ImGuiDockNodeFlags_DockSpace);
+            ImGui::DockBuilderSetNodeSize(dockspaceID, viewport->WorkSize);
+
+            ImGuiID centerID = dockspaceID;
+            ImGuiID rightID = 0;
+            ImGuiID leftID = 0;
+            ImGuiID performanceID = 0;
+
+            ImGui::DockBuilderSplitNode(centerID, ImGuiDir_Right, RightColumnRatio, &rightID,
+                                        &centerID);
+            ImGui::DockBuilderSplitNode(centerID, ImGuiDir_Left,
+                                        LeftColumnRatio / (1.0F - RightColumnRatio), &leftID,
+                                        &centerID);
+            ImGui::DockBuilderSplitNode(leftID, ImGuiDir_Up, PerformanceHeightRatio, &performanceID,
+                                        &leftID);
+            ImGui::DockBuilderDockWindow("Performance", performanceID);
+            ImGui::DockBuilderDockWindow("Hierarchy", leftID);
+            ImGui::DockBuilderDockWindow("Viewport", centerID);
+            ImGui::DockBuilderDockWindow("Inspector", rightID);
+
+            ImGui::DockBuilderFinish(dockspaceID);
+        }
+
+        ImGui::DockSpaceOverViewport(dockspaceID, viewport);
+#endif
+    }
+
+    void EditorApplication::HandleHistoryShortcuts() {
+        const bool undoRequested =
+            ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal);
+        const bool redoRequested =
+            ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiInputFlags_RouteGlobal);
+        const bool alternateRedoRequested = ImGui::Shortcut(
+            ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, ImGuiInputFlags_RouteGlobal);
+        const bool duplicateRequested =
+            ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_D, ImGuiInputFlags_RouteGlobal);
+
+        if (m_EditHistory.HasActiveEdit() || ImGui::IsAnyItemActive() ||
+            ImGui::GetIO().WantTextInput) {
+            return;
+        }
+        if (undoRequested && m_EditHistory.CanUndo()) {
+            if (!m_EditHistory.Undo(*m_ActiveScene)) {
+                Log::Warn("Could not undo edit");
+            }
+        } else if ((redoRequested || alternateRedoRequested) && m_EditHistory.CanRedo()) {
+            if (!m_EditHistory.Redo(*m_ActiveScene)) {
+                Log::Warn("Could not redo edit");
+            }
+        } else if (duplicateRequested && m_ActiveScene->IsValid(m_SelectedEntity)) {
+            DuplicateEntity(m_SelectedEntity);
+        }
+    }
+
+    void EditorApplication::HandleFocusShortcut() {
+        const bool requested = ImGui::Shortcut(ImGuiKey_F, ImGuiInputFlags_RouteGlobal);
+        if (!requested || m_Engine.GetWindow().GetCursorMode() == CursorMode::Captured ||
+            ImGui::IsAnyItemActive() || ImGui::GetIO().WantTextInput ||
+            !m_ActiveScene->IsValid(m_SelectedEntity)) {
+            return;
+        }
+
+        const glm::mat4 world = m_ActiveScene->GetWorldTransformMatrix(m_SelectedEntity);
+        glm::vec3 target = glm::vec3(world[3]);
+
+        if (m_ActiveScene->HasComponent<MeshRendererComponent>(m_SelectedEntity)) {
+            const auto& renderer =
+                m_ActiveScene->GetComponent<MeshRendererComponent>(m_SelectedEntity);
+            if (renderer.MeshResource != nullptr) {
+                const BoundingBox& bounds = renderer.MeshResource->GetBounds();
+                const glm::vec3 localCenter = (bounds.Minimum + bounds.Maximum) * 0.5F;
+                target = glm::vec3(world * glm::vec4(localCenter, 1.0F));
+            }
+        }
+        if (!m_EditorCamera.Focus(target)) {
+            Log::Warn("Editor camera could not focus target ({}, {}, {})", target.x, target.y,
+                      target.z);
+        }
+    }
+
+    void EditorApplication::DuplicateEntity(Entity source) {
+        if (!m_ActiveScene->IsValid(source)) {
+            return;
+        }
+        if (m_EditHistory.HasActiveEdit() && !m_EditHistory.CommitEdit(*m_ActiveScene)) {
+            return;
+        }
+        const Entity copy = m_EditHistory.DuplicateEntity(*m_ActiveScene, source);
+        if (m_ActiveScene->IsValid(copy)) {
+            m_SelectedEntity = copy;
+        }
+    }
+
+    void EditorApplication::HandleViewportSelection() {
+        if (!m_Viewport.IsHovered() || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            return;
+        }
+        if (ImGui::GetIO().KeyAlt || ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
+            ImGui::IsMouseDown(ImGuiMouseButton_Middle) ||
+            m_Engine.GetWindow().GetCursorMode() == CursorMode::Captured) {
+            return;
+        }
+
+        const auto normalizedPosition = m_Viewport.GetNormalizedMousePosition();
+        if (!normalizedPosition) {
+            return;
+        }
+
+        const auto pixel =
+            ViewportToFramebufferPixel(*normalizedPosition, m_Viewport.GetContentSize());
+        if (!pixel) {
+            return;
+        }
+
+        const std::uint32_t pickingID = m_Viewport.ReadPickingID(pixel->x, pixel->y);
+        const Entity pickedEntity = m_EntityPickMap.Resolve(*m_ActiveScene, pickingID);
+        if (pickedEntity == m_SelectedEntity) {
+            return;
+        }
+
+        if (m_EditHistory.HasActiveEdit()) {
+            if (!m_EditHistory.CommitEdit(*m_ActiveScene)) {
+                m_EditHistory.Clear();
+            }
+        }
+
+        m_SelectedEntity = pickedEntity;
+    }
 }

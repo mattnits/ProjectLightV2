@@ -9,6 +9,7 @@ namespace ProjectLight
     {
         int Width{1};
         int Height{1};
+        bool EnablePicking{false};
     };
 
     // Owns OpenGL resources tied to the active context.
@@ -34,6 +35,9 @@ namespace ProjectLight
         [[nodiscard]] const FramebufferSpecification& GetSpecification() const;
         [[nodiscard]] std::uint32_t GetColorAttachmentRendererID() const;
 
+        void SetPickingOutputEnabled(bool enabled) const;
+        [[nodiscard]] std::uint32_t ReadPickingID(int x, int y) const;
+
     private:
         void CreateResources();
         void ReleaseResources();
@@ -42,5 +46,6 @@ namespace ProjectLight
         std::uint32_t m_RendererID{};
         std::uint32_t m_ColorAttachmentRendererID{};
         std::uint32_t m_DepthAttachmentRendererID{};
+        std::uint32_t m_PickingAttachmentRendererID{};
     };
 }

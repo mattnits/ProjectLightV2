@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 #include <span>
 #include <vector>
 
@@ -58,6 +59,38 @@ namespace ProjectLight
 
     void DebugLineRenderer::AddLine(const DebugLine& line) {
         m_PendingLines.push_back(line);
+    }
+
+    void DebugLineRenderer::AddBoundingBox(const BoundingBox& bounds, const glm::mat4& worldMatrix,
+                                           const glm::vec3& color) {
+        const glm::vec3& minimum = bounds.Minimum;
+        const glm::vec3& maximum = bounds.Maximum;
+        std::array<glm::vec3, 8> corners{
+            glm::vec3{minimum.x, minimum.y, minimum.z}, glm::vec3{maximum.x, minimum.y, minimum.z},
+            glm::vec3{maximum.x, minimum.y, maximum.z}, glm::vec3{minimum.x, minimum.y, maximum.z},
+            glm::vec3{minimum.x, maximum.y, minimum.z}, glm::vec3{maximum.x, maximum.y, minimum.z},
+            glm::vec3{maximum.x, maximum.y, maximum.z}, glm::vec3{minimum.x, maximum.y, maximum.z},
+        };
+
+        for (glm::vec3& corner : corners) {
+            corner = glm::vec3{worldMatrix * glm::vec4{corner, 1.0F}};
+        }
+
+        const auto addEdge = [&](std::size_t start, std::size_t end) {
+            AddLine({
+                .Start = corners[start],
+                .End = corners[end],
+                .Color = color,
+            });
+        };
+
+        for (std::size_t index = 0; index < 4; ++index) {
+            const std::size_t next = (index + 1) % 4;
+
+            addEdge(index, next);
+            addEdge(index + 4, next + 4);
+            addEdge(index, index + 4);
+        }
     }
 
     void DebugLineRenderer::Flush(const Renderer& renderer, const glm::mat4& viewProjectionMatrix) {
