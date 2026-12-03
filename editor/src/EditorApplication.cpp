@@ -173,12 +173,28 @@ namespace ProjectLight
         m_GridRenderer.Render(m_Engine.GetRenderer(), viewProjectionMatrix,
                               m_EditorCamera.GetPivot(), gridScaleDistance);
 
+        // m_Viewport.SetPickingOutputEnabled(true);
+        // m_MeshShader.SetMatrix4("u_ViewProjection", viewProjectionMatrix);
+        // m_ActiveScene->ForEachRenderable([&](const Mesh& mesh, const glm::mat4& worldMatrix) {
+        //     m_MeshShader.SetMatrix4("u_Model", worldMatrix);
+        //     renderer.DrawIndexed(m_MeshShader, mesh.GetVertexArray(),
+        //     PrimitiveTopology::Triangles);
+        // });
+
+        m_EntityPickMap.Clear();
+        m_Viewport.SetPickingOutputEnabled(true);
         m_MeshShader.SetMatrix4("u_ViewProjection", viewProjectionMatrix);
-        m_ActiveScene->ForEachRenderable([&](const Mesh& mesh, const glm::mat4& worldMatrix) {
+
+        m_ActiveScene->ForEachRenderable([&](Entity entity, const Mesh& mesh,
+                                             const glm::mat4& worldMatrix) {
+            const std::uint32_t pickingID = m_EntityPickMap.Register(entity);
+            m_MeshShader.SetUInt("u_PickingID", pickingID);
             m_MeshShader.SetMatrix4("u_Model", worldMatrix);
+
             renderer.DrawIndexed(m_MeshShader, mesh.GetVertexArray(), PrimitiveTopology::Triangles);
         });
 
+        m_Viewport.SetPickingOutputEnabled(false);
         m_DebugLineRenderer.Flush(m_Engine.GetRenderer(), viewProjectionMatrix);
 
         m_Viewport.EndRender();
@@ -228,7 +244,6 @@ namespace ProjectLight
 
     void EditorApplication::LoadEditorCameraState() {
         std::error_code fileError;
-
         const bool stateFileExists = std::filesystem::exists(EditorCameraStatePath, fileError);
 
         if (fileError) {
@@ -236,7 +251,6 @@ namespace ProjectLight
                       EditorCameraStatePath.string());
             return;
         }
-
         if (!stateFileExists) {
             return;
         }
@@ -249,7 +263,6 @@ namespace ProjectLight
                       EditorCameraStatePath.string());
             return;
         }
-
         if (!m_EditorCamera.SetState(*state)) {
             Log::Warn("Editor camera state file '{}' contains invalid values",
                       EditorCameraStatePath.string());

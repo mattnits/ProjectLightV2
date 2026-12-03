@@ -613,7 +613,7 @@ namespace ProjectLight
         static_cast<void>(scene.AddComponent<MeshRendererComponent>(unassignedMesh));
 
         int callbackCount = 0;
-        scene.ForEachRenderable([&](const auto&, const glm::mat4&) { ++callbackCount; });
+        scene.ForEachRenderable([&](Entity, const auto&, const glm::mat4&) { ++callbackCount; });
 
         EXPECT_EQ(callbackCount, 0);
     }

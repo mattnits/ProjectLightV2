@@ -9,7 +9,11 @@ namespace ProjectLight
 {
     namespace
     {
-        constexpr FramebufferSpecification InitialFramebufferSpecification{1, 1};
+        constexpr FramebufferSpecification InitialFramebufferSpecification{
+            .Width = 1,
+            .Height = 1,
+            .EnablePicking = true,
+        };
     }
     ViewportPanel::ViewportPanel()
         : m_Framebuffer(InitialFramebufferSpecification),
@@ -70,6 +74,7 @@ namespace ProjectLight
 
     void ViewportPanel::BeginRender() {
         m_Framebuffer.Bind();
+        m_Framebuffer.SetPickingOutputEnabled(false);
         m_Framebuffer.Clear(glm::vec4{0.12F, 0.14F, 0.18F, 1.0F});
     }
 
@@ -91,5 +96,9 @@ namespace ProjectLight
 
     std::optional<glm::vec2> ViewportPanel::GetNormalizedMousePosition() const {
         return m_NormalizedMousePosition;
+    }
+
+    void ViewportPanel::SetPickingOutputEnabled(bool enabled) {
+        m_Framebuffer.SetPickingOutputEnabled(enabled);
     }
 }

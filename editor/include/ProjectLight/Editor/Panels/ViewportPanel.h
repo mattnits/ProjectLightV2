@@ -22,6 +22,8 @@ namespace ProjectLight
         [[nodiscard]] bool IsHovered() const;
         [[nodiscard]] std::optional<glm::vec2> GetNormalizedMousePosition() const;
 
+        void SetPickingOutputEnabled(bool enabled);
+
     private:
         Framebuffer m_Framebuffer;
         glm::ivec2 m_ContentSize;

@@ -214,4 +214,12 @@ namespace ProjectLight
         glProgramUniform2f(m_ProgramID, location, value.x, value.y);
     }
 
+    void Shader::SetUInt(std::string_view name, std::uint32_t value) const {
+        const int location = GetUniformLocation(name);
+        if (location == -1) {
+            return;
+        }
+
+        glProgramUniform1ui(m_ProgramID, location, value);
+    }
 }

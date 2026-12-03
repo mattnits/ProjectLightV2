@@ -10,6 +10,7 @@
 #include "ProjectLight/Editor/Panels/InspectorPanel.h"
 #include "ProjectLight/Editor/Panels/PerformancePanel.h"
 #include "ProjectLight/Editor/Panels/ViewportPanel.h"
+#include "ProjectLight/Editor/Picking/EntityPickMap.h"
 #include "ProjectLight/Editor/Renderer/GridRenderer.h"
 #include "ProjectLight/Renderer/DebugLineRenderer.h"
 #include "ProjectLight/Renderer/Mesh.h"
@@ -43,6 +44,7 @@ namespace ProjectLight
         Mesh m_CubeMesh;
         std::unique_ptr<Scene> m_ActiveScene;
         Entity m_SelectedEntity;
+        EntityPickMap m_EntityPickMap;
         EditHistory m_EditHistory;
 
         InspectorPanel m_Inspector;

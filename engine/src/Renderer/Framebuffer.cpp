@@ -1,5 +1,6 @@
 #include "ProjectLight/Renderer/Framebuffer.h"
 
+#include <array>
 #include <glad/glad.h>
 #include <glm/gtc/type_ptr.hpp>
 #include <stdexcept>
@@ -93,6 +94,44 @@ namespace ProjectLight
 
         constexpr float clearDepth = 1.0F;
         glClearNamedFramebufferfv(m_RendererID, GL_DEPTH, 0, &clearDepth);
+
+        if (m_PickingAttachmentRendererID != 0) {
+            constexpr std::uint32_t noPickingID = 0;
+            glClearTexImage(m_PickingAttachmentRendererID, 0, GL_RED_INTEGER, GL_UNSIGNED_INT,
+                            &noPickingID);
+        }
+    }
+
+    void Framebuffer::SetPickingOutputEnabled(bool enabled) const {
+        if (enabled) {
+            if (m_PickingAttachmentRendererID == 0) {
+                throw std::logic_error("Framebuffer has no picking attachment");
+            }
+
+            constexpr std::array<GLenum, 2> drawBuffers{
+                GL_COLOR_ATTACHMENT0,
+                GL_COLOR_ATTACHMENT1,
+            };
+            glNamedFramebufferDrawBuffers(m_RendererID, static_cast<GLsizei>(drawBuffers.size()),
+                                          drawBuffers.data());
+        } else {
+            glNamedFramebufferDrawBuffer(m_RendererID, GL_COLOR_ATTACHMENT0);
+        }
+    }
+
+    std::uint32_t Framebuffer::ReadPickingID(int x, int y) const {
+        if (m_PickingAttachmentRendererID == 0) {
+            throw std::logic_error("Framebuffer has no picking attachment");
+        }
+        if (x < 0 || y < 0 || x >= m_Specification.Width || y >= m_Specification.Height) {
+            throw std::out_of_range("Picking coordinates are outside the framebuffer");
+        }
+
+        std::uint32_t pickingID = 0;
+        glGetTextureSubImage(m_PickingAttachmentRendererID, 0, x, y, 0, 1, 1, 1, GL_RED_INTEGER,
+                             GL_UNSIGNED_INT, static_cast<GLsizei>(sizeof(pickingID)), &pickingID);
+
+        return pickingID;
     }
 
     void Framebuffer::CreateResources() {
@@ -123,6 +162,26 @@ namespace ProjectLight
         glNamedFramebufferTexture(m_RendererID, GL_COLOR_ATTACHMENT0, m_ColorAttachmentRendererID,
                                   0);
 
+        // Picking
+        if (m_Specification.EnablePicking) {
+            glCreateTextures(GL_TEXTURE_2D, 1, &m_PickingAttachmentRendererID);
+
+            if (m_PickingAttachmentRendererID == 0) {
+                Log::Critical("Failed to create framebuffer picking attachment");
+                ReleaseResources();
+                throw std::runtime_error("Failed to create framebuffer picking attachment");
+            }
+
+            glTextureStorage2D(m_PickingAttachmentRendererID, 1, GL_R32UI, m_Specification.Width,
+                               m_Specification.Height);
+            glTextureParameteri(m_PickingAttachmentRendererID, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            glTextureParameteri(m_PickingAttachmentRendererID, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            glTextureParameteri(m_PickingAttachmentRendererID, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTextureParameteri(m_PickingAttachmentRendererID, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glNamedFramebufferTexture(m_RendererID, GL_COLOR_ATTACHMENT1,
+                                      m_PickingAttachmentRendererID, 0);
+        }
+
         // Depth
         glCreateRenderbuffers(1, &m_DepthAttachmentRendererID);
 
@@ -139,6 +198,7 @@ namespace ProjectLight
 
         const GLenum status = glCheckNamedFramebufferStatus(m_RendererID, GL_FRAMEBUFFER);
 
+        SetPickingOutputEnabled(false);
         if (status != GL_FRAMEBUFFER_COMPLETE) {
             Log::Critical("Framebuffer {} is incomplete: {} (OpenGL status: 0x{:X})", m_RendererID,
                           GetFramebufferStatusName(status), status);
@@ -154,12 +214,14 @@ namespace ProjectLight
             glDeleteRenderbuffers(1, &m_DepthAttachmentRendererID);
             m_DepthAttachmentRendererID = 0;
         }
-
         if (m_ColorAttachmentRendererID != 0) {
             glDeleteTextures(1, &m_ColorAttachmentRendererID);
             m_ColorAttachmentRendererID = 0;
         }
-
+        if (m_PickingAttachmentRendererID != 0) {
+            glDeleteTextures(1, &m_PickingAttachmentRendererID);
+            m_PickingAttachmentRendererID = 0;
+        }
         if (m_RendererID != 0) {
             Log::Trace("Destroying framebuffer {}", m_RendererID);
             glDeleteFramebuffers(1, &m_RendererID);

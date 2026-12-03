@@ -112,7 +112,7 @@ namespace ProjectLight
 
                 const Entity entity{handle, *this};
                 const glm::mat4 worldMatrix = GetWorldTransformMatrix(entity);
-                function(*meshRenderer.MeshResource, worldMatrix);
+                function(entity, *meshRenderer.MeshResource, worldMatrix);
             }
         }
 
