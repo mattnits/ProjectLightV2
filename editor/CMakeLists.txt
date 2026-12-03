@@ -24,6 +24,7 @@ target_link_libraries(ProjectLightEditor
     PRIVATE
         ProjectLightEngine
         imgui
+        imguizmo
 )
 
 target_compile_definitions(ProjectLightEditor PRIVATE

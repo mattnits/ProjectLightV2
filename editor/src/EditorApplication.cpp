@@ -55,7 +55,7 @@ namespace ProjectLight
             m_SelectedEntity, MeshRendererComponent{
                                   .MeshResource = &m_CubeMesh,
                               }));
-        m_ActiveScene->CreateEntity("No Mesh Entity");
+        static_cast<void>(m_ActiveScene->CreateEntity("No Mesh Entity"));
     }
 
     void EditorApplication::OnStart() {
