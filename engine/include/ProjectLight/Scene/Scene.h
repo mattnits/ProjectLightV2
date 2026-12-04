@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <entt/entity/registry.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -48,6 +49,8 @@ namespace ProjectLight
         [[nodiscard]] Entity GetChild(const Entity& entity, std::size_t index);
         [[nodiscard]] glm::mat4 GetLocalTransformMatrix(const Entity& entity) const;
         [[nodiscard]] glm::mat4 GetWorldTransformMatrix(const Entity& entity) const;
+        [[nodiscard]] bool SetWorldTranslation(const Entity& entity,
+                                               const glm::vec3& worldTranslation);
 
         void SetEntityName(const Entity& entity, std::string name);
 

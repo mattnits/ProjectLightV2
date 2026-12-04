@@ -488,6 +488,57 @@ namespace ProjectLight
                          scene.GetLocalTransformMatrix(entity));
     }
 
+    TEST(SceneTests, SetWorldTranslationMovesRootWithoutChangingRotationOrScale) {
+        Scene scene;
+        const Entity entity = scene.CreateEntity();
+        TransformComponent& transform = scene.GetEntityTransform(entity);
+        transform.Rotation = {10.0F, 20.0F, 30.0F};
+        transform.Scale = {2.0F, 3.0F, 4.0F};
+
+        ASSERT_TRUE(scene.SetWorldTranslation(entity, {4.0F, -5.0F, 6.0F}));
+
+        ExpectTransformedOrigin(scene.GetWorldTransformMatrix(entity), {4.0F, -5.0F, 6.0F});
+        EXPECT_EQ(transform.Translation, (glm::vec3{4.0F, -5.0F, 6.0F}));
+        EXPECT_EQ(transform.Rotation, (glm::vec3{10.0F, 20.0F, 30.0F}));
+        EXPECT_EQ(transform.Scale, (glm::vec3{2.0F, 3.0F, 4.0F}));
+    }
+
+    TEST(SceneTests, SetWorldTranslationConvertsThroughRotatedScaledParent) {
+        Scene scene;
+        const Entity parent = scene.CreateEntity();
+        const Entity child = scene.CreateEntity();
+        TransformComponent& parentTransform = scene.GetEntityTransform(parent);
+        parentTransform.Translation = {10.0F, 5.0F, 0.0F};
+        parentTransform.Rotation = {0.0F, 0.0F, 90.0F};
+        parentTransform.Scale = {2.0F, 3.0F, 1.0F};
+        ASSERT_TRUE(scene.SetParent(child, parent));
+
+        ASSERT_TRUE(scene.SetWorldTranslation(child, {4.0F, 9.0F, 2.0F}));
+
+        const glm::vec3 local = scene.GetEntityTransform(child).Translation;
+        EXPECT_NEAR(local.x, 2.0F, MatrixTolerance);
+        EXPECT_NEAR(local.y, 2.0F, MatrixTolerance);
+        EXPECT_NEAR(local.z, 2.0F, MatrixTolerance);
+        ExpectTransformedOrigin(scene.GetWorldTransformMatrix(child), {4.0F, 9.0F, 2.0F});
+    }
+
+    TEST(SceneTests, SetWorldTranslationRejectsSingularParentWithoutChangingChild) {
+        Scene scene;
+        const Entity parent = scene.CreateEntity();
+        const Entity child = scene.CreateEntity();
+        scene.GetEntityTransform(parent).Scale = {0.0F, 1.0F, 1.0F};
+        scene.GetEntityTransform(child).Translation = {1.0F, 2.0F, 3.0F};
+        ASSERT_TRUE(scene.SetParent(child, parent));
+
+        EXPECT_FALSE(scene.SetWorldTranslation(child, {4.0F, 5.0F, 6.0F}));
+        EXPECT_EQ(scene.GetEntityTransform(child).Translation, (glm::vec3{1.0F, 2.0F, 3.0F}));
+    }
+
+    TEST(SceneTests, SetWorldTranslationRejectsInvalidEntity) {
+        Scene scene;
+        EXPECT_FALSE(scene.SetWorldTranslation(Entity{}, {1.0F, 2.0F, 3.0F}));
+    }
+
     TEST(SceneTests, WorldMatrixCombinesMultiLevelTranslations) {
         Scene scene;
         const Entity root = scene.CreateEntity();

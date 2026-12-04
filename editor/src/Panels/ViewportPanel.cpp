@@ -25,6 +25,7 @@ namespace ProjectLight
         m_IsFocused = isVisible && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
         m_IsHovered = false;
         m_NormalizedMousePosition.reset();
+        m_ImageRegion.reset();
 
         if (isVisible) {
             const ImVec2 availableSize = ImGui::GetContentRegionAvail();
@@ -50,6 +51,12 @@ namespace ProjectLight
 
                 const ImVec2 imageMinimum = ImGui::GetItemRectMin();
                 const ImVec2 imageMaximum = ImGui::GetItemRectMax();
+
+                m_ImageRegion = ViewportImageRegion{
+                    .Position = {imageMinimum.x, imageMinimum.y},
+                    .Size = {imageMaximum.x - imageMinimum.x, imageMaximum.y - imageMinimum.y},
+                    .DrawList = ImGui::GetWindowDrawList(),
+                };
 
                 DrawCameraOrientationWidget(*ImGui::GetWindowDrawList(), imageMinimum, imageMaximum,
                                             cameraOrientation);
@@ -104,5 +111,9 @@ namespace ProjectLight
 
     std::uint32_t ViewportPanel::ReadPickingID(int x, int y) const {
         return m_Framebuffer.ReadPickingID(x, y);
+    }
+
+    std::optional<ViewportImageRegion> ViewportPanel::GetImageRegion() const {
+        return m_ImageRegion;
     }
 }

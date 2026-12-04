@@ -5,6 +5,7 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <glm/gtc/type_ptr.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
@@ -15,6 +16,7 @@
 #include <string>
 #include <system_error>
 
+#include "ImGuizmo.h"
 #include "ProjectLight/Core/Engine.h"
 #include "ProjectLight/Core/Log.h"
 #include "ProjectLight/Editor/Camera/EditorCameraPersistence.h"
@@ -43,6 +45,11 @@ namespace ProjectLight
             std::filesystem::path{PROJECTLIGHT_EDITOR_SHADER_DIR} / "Mesh.frag";
 
         const glm::vec3 SelectionColor{1.0F, 0.6F, 0.1F};
+
+        const float ImGuizmoSize = 0.25F;
+        const float ImGuizmoLineTickness = 5.0F;
+        const float ImGuizmoHatchedLineThickness =
+            0.0F; // I dont want the hatching for negative axis
     }
 
     EditorApplication::EditorApplication(Engine& engine)
@@ -132,6 +139,7 @@ namespace ProjectLight
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
+        ImGuizmo::BeginFrame();
 
         SetDefaultContainerDocks();
         const Entity previousSelection = m_SelectedEntity;
@@ -139,15 +147,12 @@ namespace ProjectLight
         if (m_Hierarchy.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, entityToDuplicate)) {
             m_EditHistory.Clear();
         }
-
         if (m_ActiveScene->IsValid(entityToDuplicate)) {
             DuplicateEntity(entityToDuplicate);
         }
-
         if (!m_ActiveScene->IsValid(m_SelectedEntity)) {
             m_SelectedEntity = {};
         }
-
         if (previousSelection != m_SelectedEntity && m_EditHistory.HasActiveEdit()) {
             if (!m_EditHistory.CommitEdit(*m_ActiveScene)) {
                 m_EditHistory.Clear();
@@ -161,6 +166,29 @@ namespace ProjectLight
         }
         m_Viewport.OnImGuiRender(m_EditorCamera.GetCamera().GetOrientation());
         HandleFocusShortcut();
+
+        const auto region = m_Viewport.GetImageRegion();
+        if (region && m_ActiveScene->IsValid(m_SelectedEntity)) {
+            const Camera& camera = m_EditorCamera.GetCamera();
+            const glm::mat4 view = camera.GetViewMatrix();
+            const glm::mat4 projection = camera.GetProjectionMatrix();
+            glm::mat4 world = m_ActiveScene->GetWorldTransformMatrix(m_SelectedEntity);
+
+            ImGuizmo::SetDrawlist(region->DrawList);
+            ImGuizmo::SetRect(region->Position.x, region->Position.y, region->Size.x,
+                              region->Size.y);
+
+            ImGuizmo::SetGizmoSizeClipSpace(ImGuizmoSize);
+            ImGuizmo::GetStyle().TranslationLineThickness = ImGuizmoLineTickness;
+            ImGuizmo::GetStyle().HatchedAxisLineThickness = ImGuizmoHatchedLineThickness;
+            const bool changed =
+                ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection),
+                                     ImGuizmo::TRANSLATE, ImGuizmo::WORLD, glm::value_ptr(world));
+            if (changed &&
+                !m_ActiveScene->SetWorldTranslation(m_SelectedEntity, glm::vec3{world[3]})) {
+                Log::Warn("Could not apply gizmo translation");
+            }
+        }
 
         m_Viewport.BeginRender();
 
@@ -395,6 +423,9 @@ namespace ProjectLight
 
     void EditorApplication::HandleViewportSelection() {
         if (!m_Viewport.IsHovered() || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            return;
+        }
+        if (m_ActiveScene->IsValid(m_SelectedEntity) && ImGuizmo::IsOver()) {
             return;
         }
         if (ImGui::GetIO().KeyAlt || ImGui::IsMouseDown(ImGuiMouseButton_Right) ||

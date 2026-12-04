@@ -1,5 +1,9 @@
 #include "ProjectLight/Scene/Scene.h"
 
+#include <cmath>
+#include <glm/mat3x3.hpp>
+#include <glm/matrix.hpp>
+#include <glm/vec4.hpp>
 #include <stdexcept>
 #include <utility>
 
@@ -222,6 +226,34 @@ namespace ProjectLight
     glm::mat4 Scene::GetLocalTransformMatrix(const Entity& entity) const {
         const TransformComponent& transform = GetEntityTransform(entity);
         return CreateModelMatrix(transform.Translation, transform.Rotation, transform.Scale);
+    }
+
+    bool Scene::SetWorldTranslation(const Entity& entity, const glm::vec3& worldTranslation) {
+        if (!IsValid(entity)) {
+            return false;
+        }
+        glm::vec3 localTranslation = worldTranslation;
+        const Entity parent = GetParent(entity);
+
+        if (IsValid(parent)) {
+            const glm::mat4 parentWorld = GetWorldTransformMatrix(parent);
+            const float determinant = glm::determinant(glm::mat3{parentWorld});
+            if (!std::isfinite(determinant) || std::abs(determinant) <= 1.0e-6F) {
+                return false;
+            }
+
+            const glm::vec4 localPosition =
+                glm::inverse(parentWorld) * glm::vec4{worldTranslation, 1.0F};
+            localTranslation = glm::vec3{localPosition};
+        }
+
+        if (!std::isfinite(localTranslation.x) || !std::isfinite(localTranslation.y) ||
+            !std::isfinite(localTranslation.z)) {
+            return false;
+        }
+
+        GetEntityTransform(entity).Translation = localTranslation;
+        return true;
     }
 
     glm::mat4 Scene::GetWorldTransformMatrix(const Entity& entity) const {

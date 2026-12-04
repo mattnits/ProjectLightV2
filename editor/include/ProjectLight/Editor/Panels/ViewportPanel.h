@@ -7,8 +7,18 @@
 
 #include "ProjectLight/Renderer/Framebuffer.h"
 
+struct ImDrawList;
+
 namespace ProjectLight
 {
+
+    struct ViewportImageRegion
+    {
+        glm::vec2 Position;
+        glm::vec2 Size;
+        ImDrawList* DrawList = nullptr;
+    };
+
     class ViewportPanel
     {
     public:
@@ -23,6 +33,7 @@ namespace ProjectLight
         [[nodiscard]] bool IsHovered() const;
         [[nodiscard]] std::optional<glm::vec2> GetNormalizedMousePosition() const;
         [[nodiscard]] std::uint32_t ReadPickingID(int x, int y) const;
+        [[nodiscard]] std::optional<ViewportImageRegion> GetImageRegion() const;
 
         void SetPickingOutputEnabled(bool enabled);
 
@@ -32,5 +43,6 @@ namespace ProjectLight
         bool m_IsFocused = false;
         bool m_IsHovered = false;
         std::optional<glm::vec2> m_NormalizedMousePosition;
+        std::optional<ViewportImageRegion> m_ImageRegion;
     };
 }
