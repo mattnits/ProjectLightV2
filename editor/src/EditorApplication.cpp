@@ -53,6 +53,9 @@ namespace ProjectLight
         const float ImGuizmoLineTickness = 5.0F;
         const float ImGuizmoHatchedLineThickness =
             0.0F; // I dont want the hatching for negative axis
+        const float DefaultSnapTranslation = 1.0F;
+        const float DefaultSnapRotation = 15.0F;
+        const float DefaultSnapScale = 0.1F;
     }
 
     EditorApplication::EditorApplication(Engine& engine)
@@ -492,9 +495,17 @@ namespace ProjectLight
 
             if (canManipulate) {
                 glm::mat4 deltaMatrix{1.0F};
+                glm::vec3 snap{DefaultSnapTranslation};
+                if (gizmoOperation == GizmoOperation::Rotate) {
+                    snap.x = DefaultSnapRotation;
+                } else if (gizmoOperation == GizmoOperation::Scale) {
+                    snap.x = DefaultSnapScale;
+                }
+                const float* snapValues = ImGui::GetIO().KeyCtrl ? glm::value_ptr(snap) : nullptr;
                 const bool changed = ImGuizmo::Manipulate(
                     glm::value_ptr(view), glm::value_ptr(projection), operation, mode,
-                    glm::value_ptr(world), glm::value_ptr(deltaMatrix));
+                    glm::value_ptr(world), glm::value_ptr(deltaMatrix), snapValues);
+
                 if (!rotationSupported) {
                     region->DrawList->AddText(
                         ImVec2{region->Position.x + 12.0F, region->Position.y + 12.0F},
