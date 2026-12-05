@@ -5,8 +5,11 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <glm/mat3x3.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/matrix.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <imgui.h>
@@ -165,30 +168,9 @@ namespace ProjectLight
             m_SelectedEntity = {};
         }
         m_Viewport.OnImGuiRender(m_EditorCamera.GetCamera().GetOrientation());
+
         HandleFocusShortcut();
-
-        const auto region = m_Viewport.GetImageRegion();
-        if (region && m_ActiveScene->IsValid(m_SelectedEntity)) {
-            const Camera& camera = m_EditorCamera.GetCamera();
-            const glm::mat4 view = camera.GetViewMatrix();
-            const glm::mat4 projection = camera.GetProjectionMatrix();
-            glm::mat4 world = m_ActiveScene->GetWorldTransformMatrix(m_SelectedEntity);
-
-            ImGuizmo::SetDrawlist(region->DrawList);
-            ImGuizmo::SetRect(region->Position.x, region->Position.y, region->Size.x,
-                              region->Size.y);
-
-            ImGuizmo::SetGizmoSizeClipSpace(ImGuizmoSize);
-            ImGuizmo::GetStyle().TranslationLineThickness = ImGuizmoLineTickness;
-            ImGuizmo::GetStyle().HatchedAxisLineThickness = ImGuizmoHatchedLineThickness;
-            const bool changed =
-                ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection),
-                                     ImGuizmo::TRANSLATE, ImGuizmo::WORLD, glm::value_ptr(world));
-            if (changed &&
-                !m_ActiveScene->SetWorldTranslation(m_SelectedEntity, glm::vec3{world[3]})) {
-                Log::Warn("Could not apply gizmo translation");
-            }
-        }
+        HandleTransformGizmo();
 
         m_Viewport.BeginRender();
 
@@ -425,7 +407,12 @@ namespace ProjectLight
         if (!m_Viewport.IsHovered() || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             return;
         }
-        if (m_ActiveScene->IsValid(m_SelectedEntity) && ImGuizmo::IsOver()) {
+        const bool hasInteractiveGizmo =
+            m_ActiveScene->IsValid(m_SelectedEntity) &&
+            (m_Viewport.GetGizmoOperation() != GizmoOperation::Rotate ||
+             m_ActiveScene->CanApplyWorldRotationDelta(m_SelectedEntity));
+
+        if (hasInteractiveGizmo && ImGuizmo::IsOver()) {
             return;
         }
         if (ImGui::GetIO().KeyAlt || ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
@@ -458,5 +445,84 @@ namespace ProjectLight
         }
 
         m_SelectedEntity = pickedEntity;
+    }
+
+    void EditorApplication::HandleTransformGizmo() {
+        const auto region = m_Viewport.GetImageRegion();
+        if (region && m_ActiveScene->IsValid(m_SelectedEntity)) {
+            const Camera& camera = m_EditorCamera.GetCamera();
+            const glm::mat4 view = camera.GetViewMatrix();
+            const glm::mat4 projection = camera.GetProjectionMatrix();
+            glm::mat4 world = m_ActiveScene->GetWorldTransformMatrix(m_SelectedEntity);
+
+            ImGuizmo::SetDrawlist(region->DrawList);
+            ImGuizmo::SetRect(region->Position.x, region->Position.y, region->Size.x,
+                              region->Size.y);
+
+            ImGuizmo::SetGizmoSizeClipSpace(ImGuizmoSize);
+            ImGuizmo::GetStyle().TranslationLineThickness = ImGuizmoLineTickness;
+            ImGuizmo::GetStyle().HatchedAxisLineThickness = ImGuizmoHatchedLineThickness;
+
+            const GizmoOperation gizmoOperation = m_Viewport.GetGizmoOperation();
+            ImGuizmo::OPERATION operation = ImGuizmo::TRANSLATE;
+            switch (gizmoOperation) {
+            case GizmoOperation::Translate:
+                break;
+            case GizmoOperation::Rotate:
+                operation = ImGuizmo::ROTATE;
+                break;
+            case GizmoOperation::Scale:
+                operation = ImGuizmo::SCALE;
+                break;
+            }
+            const ImGuizmo::MODE mode = gizmoOperation == GizmoOperation::Scale ||
+                                                m_Viewport.GetGizmoSpace() == GizmoSpace::Local
+                                            ? ImGuizmo::LOCAL
+                                            : ImGuizmo::WORLD;
+
+            const bool rotationSupported =
+                gizmoOperation != GizmoOperation::Rotate ||
+                m_ActiveScene->CanApplyWorldRotationDelta(m_SelectedEntity);
+            ImGuizmo::Enable(rotationSupported);
+
+            const float worldDeterminant = glm::determinant(glm::mat3{world});
+            const bool canManipulate =
+                gizmoOperation != GizmoOperation::Scale ||
+                (std::isfinite(worldDeterminant) && std::abs(worldDeterminant) > 1.0e-12F);
+
+            if (canManipulate) {
+                glm::mat4 deltaMatrix{1.0F};
+                const bool changed = ImGuizmo::Manipulate(
+                    glm::value_ptr(view), glm::value_ptr(projection), operation, mode,
+                    glm::value_ptr(world), glm::value_ptr(deltaMatrix));
+                if (!rotationSupported) {
+                    region->DrawList->AddText(
+                        ImVec2{region->Position.x + 12.0F, region->Position.y + 12.0F},
+                        ImGui::GetColorU32(ImGuiCol_Text),
+                        "Rotation unavailable: parent scale must be positive and uniform");
+                }
+
+                if (changed) {
+                    if (gizmoOperation == GizmoOperation::Translate) {
+                        if (!m_ActiveScene->SetWorldTranslation(m_SelectedEntity,
+                                                                glm::vec3{world[3]})) {
+                            Log::Warn("Could not apply gizmo translation");
+                        }
+                    } else if (gizmoOperation == GizmoOperation::Rotate) {
+                        const glm::quat worldRotationDelta = glm::quat_cast(glm::mat3{deltaMatrix});
+                        if (!m_ActiveScene->ApplyWorldRotationDelta(m_SelectedEntity,
+                                                                    worldRotationDelta)) {
+                            Log::Warn("Could not apply gizmo rotation");
+                        }
+                    } else if (gizmoOperation == GizmoOperation::Scale) {
+                        const glm::vec3 ratio{deltaMatrix[0][0], deltaMatrix[1][1],
+                                              deltaMatrix[2][2]};
+                        if (!m_ActiveScene->ApplyLocalScaleRatio(m_SelectedEntity, ratio)) {
+                            Log::Warn("Could not apply gizmo scale");
+                        }
+                    }
+                }
+            }
+        }
     }
 }

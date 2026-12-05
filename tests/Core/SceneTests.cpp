@@ -1,9 +1,13 @@
 #include <algorithm>
 #include <entt/entity/entity.hpp>
+#include <glm/ext/matrix_transform.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/trigonometric.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <gtest/gtest.h>
+#include <limits>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -537,6 +541,208 @@ namespace ProjectLight
     TEST(SceneTests, SetWorldTranslationRejectsInvalidEntity) {
         Scene scene;
         EXPECT_FALSE(scene.SetWorldTranslation(Entity{}, {1.0F, 2.0F, 3.0F}));
+    }
+
+    TEST(SceneTests, WorldRotationDeltaUsesWorldOrderAndPreservesTranslationAndScale) {
+        Scene scene;
+        const Entity entity = scene.CreateEntity();
+        TransformComponent& transform = scene.GetEntityTransform(entity);
+        transform.Translation = {1.0F, 2.0F, 3.0F};
+        transform.Rotation = {10.0F, 20.0F, 30.0F};
+        transform.Scale = {2.0F, 3.0F, 4.0F};
+
+        const TransformComponent before = transform;
+        const glm::quat firstDelta =
+            glm::angleAxis(glm::radians(40.0F), glm::vec3{0.0F, 1.0F, 0.0F});
+        const glm::quat secondDelta =
+            glm::angleAxis(glm::radians(-15.0F), glm::vec3{1.0F, 0.0F, 0.0F});
+        const glm::quat beforeRotation{glm::radians(before.Rotation)};
+        const glm::mat4 expected = glm::translate(glm::mat4{1.0F}, before.Translation) *
+                                   glm::mat4_cast(secondDelta * firstDelta * beforeRotation) *
+                                   glm::scale(glm::mat4{1.0F}, before.Scale);
+
+        ASSERT_TRUE(scene.ApplyWorldRotationDelta(entity, firstDelta));
+        ASSERT_TRUE(scene.ApplyWorldRotationDelta(entity, secondDelta));
+
+        ExpectMatrixNear(scene.GetWorldTransformMatrix(entity), expected);
+        EXPECT_EQ(transform.Translation, before.Translation);
+        EXPECT_EQ(transform.Scale, before.Scale);
+    }
+
+    TEST(SceneTests, WorldRotationDeltaAccountsForRotatedParent) {
+        Scene scene;
+        const Entity parent = scene.CreateEntity();
+        const Entity child = scene.CreateEntity();
+        scene.GetEntityTransform(parent).Translation = {3.0F, 4.0F, 5.0F};
+        scene.GetEntityTransform(parent).Rotation = {0.0F, 0.0F, 45.0F};
+        scene.GetEntityTransform(child).Translation = {1.0F, 0.0F, 0.0F};
+        scene.GetEntityTransform(child).Rotation = {0.0F, 20.0F, 0.0F};
+        ASSERT_TRUE(scene.SetParent(child, parent));
+
+        const glm::vec3 worldPosition{scene.GetWorldTransformMatrix(child)[3]};
+        const glm::quat parentRotation{glm::radians(scene.GetEntityTransform(parent).Rotation)};
+        const glm::quat childRotation{glm::radians(scene.GetEntityTransform(child).Rotation)};
+        const glm::quat delta = glm::angleAxis(glm::radians(30.0F), glm::vec3{1.0F, 0.0F, 0.0F});
+        const glm::mat4 expected = glm::translate(glm::mat4{1.0F}, worldPosition) *
+                                   glm::mat4_cast(delta * parentRotation * childRotation);
+
+        ASSERT_TRUE(scene.ApplyWorldRotationDelta(child, delta));
+
+        ExpectMatrixNear(scene.GetWorldTransformMatrix(child), expected);
+        EXPECT_EQ(scene.GetEntityTransform(child).Translation, (glm::vec3{1.0F, 0.0F, 0.0F}));
+    }
+
+    TEST(SceneTests, WorldRotationDeltaWorksThroughUniformlyScaledAncestors) {
+        Scene scene;
+        const Entity root = scene.CreateEntity();
+        const Entity parent = scene.CreateEntity();
+        const Entity child = scene.CreateEntity();
+
+        TransformComponent& rootTransform = scene.GetEntityTransform(root);
+        rootTransform.Rotation = {0.0F, 0.0F, 45.0F};
+        rootTransform.Scale = {2.0F, 2.0F, 2.0F};
+
+        TransformComponent& parentTransform = scene.GetEntityTransform(parent);
+        parentTransform.Rotation = {0.0F, 30.0F, 0.0F};
+        parentTransform.Scale = {3.0F, 3.0F, 3.0F};
+
+        TransformComponent& childTransform = scene.GetEntityTransform(child);
+        childTransform.Translation = {1.0F, 2.0F, 3.0F};
+        childTransform.Rotation = {10.0F, 0.0F, 0.0F};
+        childTransform.Scale = {1.0F, 2.0F, 0.5F};
+
+        ASSERT_TRUE(scene.SetParent(parent, root));
+        ASSERT_TRUE(scene.SetParent(child, parent));
+
+        const glm::vec3 worldPosition{scene.GetWorldTransformMatrix(child)[3]};
+        const glm::quat rootRotation{glm::radians(rootTransform.Rotation)};
+        const glm::quat parentRotation{glm::radians(parentTransform.Rotation)};
+        const glm::quat childRotation{glm::radians(childTransform.Rotation)};
+        const glm::quat worldDelta =
+            glm::angleAxis(glm::radians(25.0F), glm::vec3{1.0F, 0.0F, 0.0F});
+        const glm::mat4 expected =
+            glm::translate(glm::mat4{1.0F}, worldPosition) *
+            glm::mat4_cast(worldDelta * rootRotation * parentRotation * childRotation) *
+            glm::scale(glm::mat4{1.0F}, glm::vec3{6.0F, 12.0F, 3.0F});
+
+        ASSERT_TRUE(scene.CanApplyWorldRotationDelta(child));
+        ASSERT_TRUE(scene.ApplyWorldRotationDelta(child, worldDelta));
+
+        ExpectMatrixNear(scene.GetWorldTransformMatrix(child), expected);
+        EXPECT_EQ(childTransform.Translation, (glm::vec3{1.0F, 2.0F, 3.0F}));
+        EXPECT_EQ(childTransform.Scale, (glm::vec3{1.0F, 2.0F, 0.5F}));
+    }
+
+    TEST(SceneTests, WorldRotationDeltaRejectsUnsupportedAncestorScales) {
+        Scene scene;
+        const Entity root = scene.CreateEntity();
+        const Entity parent = scene.CreateEntity();
+        const Entity child = scene.CreateEntity();
+        ASSERT_TRUE(scene.SetParent(parent, root));
+        ASSERT_TRUE(scene.SetParent(child, parent));
+
+        TransformComponent& childTransform = scene.GetEntityTransform(child);
+        childTransform.Rotation = {10.0F, 20.0F, 30.0F};
+        const glm::vec3 originalRotation = childTransform.Rotation;
+        const glm::quat worldDelta =
+            glm::angleAxis(glm::radians(25.0F), glm::vec3{0.0F, 0.0F, 1.0F});
+
+        EXPECT_TRUE(scene.CanApplyWorldRotationDelta(child));
+        EXPECT_FALSE(scene.CanApplyWorldRotationDelta(Entity{}));
+
+        scene.GetEntityTransform(root).Scale = {2.0F, 3.0F, 2.0F};
+        EXPECT_FALSE(scene.CanApplyWorldRotationDelta(child));
+        EXPECT_FALSE(scene.ApplyWorldRotationDelta(child, worldDelta));
+
+        scene.GetEntityTransform(root).Scale = {2.0F, 2.0F, 2.0F};
+        TransformComponent& parentTransform = scene.GetEntityTransform(parent);
+        for (const glm::vec3 unsupportedScale : {
+                 glm::vec3{0.0F, 1.0F, 1.0F},
+                 glm::vec3{-1.0F, 1.0F, 1.0F},
+                 glm::vec3{1.0F, std::numeric_limits<float>::quiet_NaN(), 1.0F},
+             }) {
+            parentTransform.Scale = unsupportedScale;
+            EXPECT_FALSE(scene.CanApplyWorldRotationDelta(child));
+            EXPECT_FALSE(scene.ApplyWorldRotationDelta(child, worldDelta));
+            EXPECT_EQ(childTransform.Rotation, originalRotation);
+        }
+
+        parentTransform.Scale = {3.0F, 3.0F, 3.0F};
+        EXPECT_TRUE(scene.CanApplyWorldRotationDelta(child));
+    }
+
+    TEST(SceneTests, WorldRotationDeltaRejectsInvalidEntityAndZeroQuaternion) {
+        Scene scene;
+        const Entity entity = scene.CreateEntity();
+        const glm::vec3 before = scene.GetEntityTransform(entity).Rotation;
+
+        EXPECT_FALSE(scene.ApplyWorldRotationDelta(Entity{}, glm::quat{1.0F, 0.0F, 0.0F, 0.0F}));
+        EXPECT_FALSE(scene.ApplyWorldRotationDelta(entity, glm::quat{0.0F, 0.0F, 0.0F, 0.0F}));
+        EXPECT_EQ(scene.GetEntityTransform(entity).Rotation, before);
+    }
+
+    TEST(SceneTests, LocalScaleRatioMultipliesAxesAndPreservesOtherTransformFields) {
+        Scene scene;
+        const Entity entity = scene.CreateEntity();
+        TransformComponent& transform = scene.GetEntityTransform(entity);
+        transform.Translation = {1.0F, 2.0F, 3.0F};
+        transform.Rotation = {10.0F, 20.0F, 30.0F};
+        transform.Scale = {2.0F, 3.0F, 4.0F};
+
+        ASSERT_TRUE(scene.ApplyLocalScaleRatio(entity, {2.0F, 0.5F, 3.0F}));
+
+        EXPECT_EQ(transform.Scale, (glm::vec3{4.0F, 1.5F, 12.0F}));
+        EXPECT_EQ(transform.Translation, (glm::vec3{1.0F, 2.0F, 3.0F}));
+        EXPECT_EQ(transform.Rotation, (glm::vec3{10.0F, 20.0F, 30.0F}));
+    }
+
+    TEST(SceneTests, LocalScaleRatioPreservesNegativeSignsUnderParentTransform) {
+        Scene scene;
+        const Entity parent = scene.CreateEntity();
+        const Entity child = scene.CreateEntity();
+        scene.GetEntityTransform(parent).Translation = {10.0F, 0.0F, 0.0F};
+        scene.GetEntityTransform(parent).Rotation = {0.0F, 0.0F, 90.0F};
+        scene.GetEntityTransform(parent).Scale = {2.0F, 3.0F, 1.0F};
+        scene.GetEntityTransform(child).Translation = {1.0F, 0.0F, 0.0F};
+        scene.GetEntityTransform(child).Scale = {-2.0F, 4.0F, -1.0F};
+        ASSERT_TRUE(scene.SetParent(child, parent));
+
+        ASSERT_TRUE(scene.ApplyLocalScaleRatio(child, {1.5F, 0.5F, 2.0F}));
+
+        EXPECT_EQ(scene.GetEntityTransform(child).Scale, (glm::vec3{-3.0F, 2.0F, -2.0F}));
+        const glm::vec4 worldPoint =
+            scene.GetWorldTransformMatrix(child) * glm::vec4{1.0F, 0.0F, 0.0F, 1.0F};
+        EXPECT_NEAR(worldPoint.x, 10.0F, MatrixTolerance);
+        EXPECT_NEAR(worldPoint.y, -4.0F, MatrixTolerance);
+        EXPECT_NEAR(worldPoint.z, 0.0F, MatrixTolerance);
+    }
+
+    TEST(SceneTests, LocalScaleRatioRejectsZeroScaleAndInvalidRatiosWithoutPartialUpdate) {
+        Scene scene;
+        const Entity entity = scene.CreateEntity();
+        TransformComponent& transform = scene.GetEntityTransform(entity);
+        transform.Scale = {1.0F, 0.0F, 2.0F};
+
+        EXPECT_FALSE(scene.ApplyLocalScaleRatio(entity, {2.0F, 2.0F, 2.0F}));
+        EXPECT_EQ(transform.Scale, (glm::vec3{1.0F, 0.0F, 2.0F}));
+
+        transform.Scale = {2.0F, 3.0F, 4.0F};
+        EXPECT_FALSE(scene.ApplyLocalScaleRatio(entity, {1.0F, 0.0F, 1.0F}));
+        EXPECT_FALSE(scene.ApplyLocalScaleRatio(entity, {1.0F, -1.0F, 1.0F}));
+        EXPECT_FALSE(scene.ApplyLocalScaleRatio(
+            entity, {1.0F, std::numeric_limits<float>::infinity(), 1.0F}));
+        EXPECT_EQ(transform.Scale, (glm::vec3{2.0F, 3.0F, 4.0F}));
+
+        transform.Scale.x = std::numeric_limits<float>::max();
+        EXPECT_FALSE(scene.ApplyLocalScaleRatio(entity, {2.0F, 1.0F, 1.0F}));
+        EXPECT_EQ(transform.Scale.y, 3.0F);
+        EXPECT_EQ(transform.Scale.z, 4.0F);
+        EXPECT_EQ(transform.Scale.x, std::numeric_limits<float>::max());
+    }
+
+    TEST(SceneTests, LocalScaleRatioRejectsInvalidEntity) {
+        Scene scene;
+        EXPECT_FALSE(scene.ApplyLocalScaleRatio(Entity{}, {1.0F, 1.0F, 1.0F}));
     }
 
     TEST(SceneTests, WorldMatrixCombinesMultiLevelTranslations) {

@@ -41,6 +41,7 @@ namespace ProjectLight
         void HandleFocusShortcut();
         void DuplicateEntity(Entity source);
         void HandleViewportSelection();
+        void HandleTransformGizmo();
 
         Engine& m_Engine;
         Shader m_MeshShader;

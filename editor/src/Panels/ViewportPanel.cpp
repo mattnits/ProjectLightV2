@@ -28,6 +28,30 @@ namespace ProjectLight
         m_ImageRegion.reset();
 
         if (isVisible) {
+            if (ImGui::RadioButton("Translate", m_GizmoOperation == GizmoOperation::Translate)) {
+                m_GizmoOperation = GizmoOperation::Translate;
+            }
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Rotate", m_GizmoOperation == GizmoOperation::Rotate)) {
+                m_GizmoOperation = GizmoOperation::Rotate;
+            }
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Scale", m_GizmoOperation == GizmoOperation::Scale)) {
+                m_GizmoOperation = GizmoOperation::Scale;
+            }
+
+            if (m_GizmoOperation == GizmoOperation::Scale) {
+                ImGui::TextDisabled("Scale uses local axes");
+            } else {
+                if (ImGui::RadioButton("World", m_GizmoSpace == GizmoSpace::World)) {
+                    m_GizmoSpace = GizmoSpace::World;
+                }
+                ImGui::SameLine();
+                if (ImGui::RadioButton("Local", m_GizmoSpace == GizmoSpace::Local)) {
+                    m_GizmoSpace = GizmoSpace::Local;
+                }
+            }
+
             const ImVec2 availableSize = ImGui::GetContentRegionAvail();
             const ImVec2 framebufferScale = ImGui::GetWindowViewport()->FramebufferScale;
 
@@ -115,5 +139,13 @@ namespace ProjectLight
 
     std::optional<ViewportImageRegion> ViewportPanel::GetImageRegion() const {
         return m_ImageRegion;
+    }
+
+    GizmoOperation ViewportPanel::GetGizmoOperation() const {
+        return m_GizmoOperation;
+    }
+
+    GizmoSpace ViewportPanel::GetGizmoSpace() const {
+        return m_GizmoSpace;
     }
 }

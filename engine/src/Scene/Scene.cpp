@@ -1,8 +1,12 @@
 #include "ProjectLight/Scene/Scene.h"
 
+#include <algorithm>
 #include <cmath>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <glm/mat3x3.hpp>
 #include <glm/matrix.hpp>
+#include <glm/trigonometric.hpp>
 #include <glm/vec4.hpp>
 #include <stdexcept>
 #include <utility>
@@ -253,6 +257,89 @@ namespace ProjectLight
         }
 
         GetEntityTransform(entity).Translation = localTranslation;
+        return true;
+    }
+
+    bool Scene::CanApplyWorldRotationDelta(const Entity& entity) const {
+        if (!IsValid(entity)) {
+            return false;
+        }
+
+        entt::entity parent = m_Registry.get<RelationshipComponent>(entity.m_Handle).Parent;
+        while (parent != entt::null) {
+            if (!m_Registry.valid(parent)) {
+                return false;
+            }
+            const glm::vec3& scale = m_Registry.get<TransformComponent>(parent).Scale;
+
+            if (!std::isfinite(scale.x) || !std::isfinite(scale.y) || !std::isfinite(scale.z) ||
+                scale.x <= 0.0F || scale.y <= 0.0F || scale.z <= 0.0F) {
+                return false;
+            }
+
+            const float largestScale = std::max({scale.x, scale.y, scale.z});
+            constexpr float scaleTolerance = 1.0e-4F;
+            if (std::abs(scale.x - scale.y) > scaleTolerance * largestScale ||
+                std::abs(scale.x - scale.z) > scaleTolerance * largestScale) {
+                return false;
+            }
+            parent = m_Registry.get<RelationshipComponent>(parent).Parent;
+        }
+
+        return true;
+    }
+
+    bool Scene::ApplyWorldRotationDelta(const Entity& entity, const glm::quat& worldDelta) {
+        if (!CanApplyWorldRotationDelta(entity)) {
+            return false;
+        }
+        const float deltaLengthSquared = glm::dot(worldDelta, worldDelta);
+        if (!std::isfinite(deltaLengthSquared) || deltaLengthSquared <= 1.0e-12F) {
+            return false;
+        }
+
+        glm::quat parentRotation{1.0F, 0.0F, 0.0F, 0.0F};
+        for (Entity parent = GetParent(entity); IsValid(parent); parent = GetParent(parent)) {
+            const glm::quat localParentRotation{glm::radians(GetEntityTransform(parent).Rotation)};
+            parentRotation = localParentRotation * parentRotation;
+        }
+        parentRotation = glm::normalize(parentRotation);
+        TransformComponent& transform = GetEntityTransform(entity);
+        const glm::quat currentRotation{glm::radians(transform.Rotation)};
+        const glm::quat nextRotation =
+            glm::normalize(glm::inverse(parentRotation) * glm::normalize(worldDelta) *
+                           parentRotation * currentRotation);
+        const glm::vec3 nextDegrees = glm::degrees(glm::eulerAngles(nextRotation));
+
+        if (!std::isfinite(nextDegrees.x) || !std::isfinite(nextDegrees.y) ||
+            !std::isfinite(nextDegrees.z)) {
+            return false;
+        }
+
+        transform.Rotation = nextDegrees;
+        return true;
+    }
+
+    bool Scene::ApplyLocalScaleRatio(const Entity& entity, const glm::vec3& ratio) {
+        if (!IsValid(entity)) {
+            return false;
+        }
+
+        TransformComponent& transform = GetEntityTransform(entity);
+        for (int axis = 0; axis < 3; ++axis) {
+            if (!std::isfinite(transform.Scale[axis]) || transform.Scale[axis] == 0.0F ||
+                !std::isfinite(ratio[axis]) || ratio[axis] <= 0.0F) {
+                return false;
+            }
+        }
+        const glm::vec3 nextScale = transform.Scale * ratio;
+        for (int axis = 0; axis < 3; ++axis) {
+            if (!std::isfinite(nextScale[axis]) || nextScale[axis] == 0.0F) {
+                return false;
+            }
+        }
+
+        transform.Scale = nextScale;
         return true;
     }
 
