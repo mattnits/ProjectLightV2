@@ -39,9 +39,11 @@ namespace ProjectLight
         void SetDefaultContainerDocks();
         void HandleHistoryShortcuts();
         void HandleFocusShortcut();
+        void HandleGizmoShortcuts();
         void DuplicateEntity(Entity source);
         void HandleViewportSelection();
         void HandleTransformGizmo();
+        void HandleViewportCameraInput(Timestep timestep);
 
         Engine& m_Engine;
         Shader m_MeshShader;
@@ -50,6 +52,7 @@ namespace ProjectLight
         Entity m_SelectedEntity;
         EntityPickMap m_EntityPickMap;
         EditHistory m_EditHistory;
+        bool m_GizmoEditActive = false;
 
         InspectorPanel m_Inspector;
         ViewportPanel m_Viewport;

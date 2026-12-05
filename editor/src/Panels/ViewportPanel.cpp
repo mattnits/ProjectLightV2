@@ -148,4 +148,8 @@ namespace ProjectLight
     GizmoSpace ViewportPanel::GetGizmoSpace() const {
         return m_GizmoSpace;
     }
+
+    void ViewportPanel::SetGizmoOperation(GizmoOperation operation) {
+        m_GizmoOperation = operation;
+    }
 }

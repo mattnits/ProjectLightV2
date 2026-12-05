@@ -49,6 +49,7 @@ namespace ProjectLight
         [[nodiscard]] std::optional<ViewportImageRegion> GetImageRegion() const;
         [[nodiscard]] GizmoOperation GetGizmoOperation() const;
         [[nodiscard]] GizmoSpace GetGizmoSpace() const;
+        void SetGizmoOperation(GizmoOperation operation);
 
         void SetPickingOutputEnabled(bool enabled);
 
