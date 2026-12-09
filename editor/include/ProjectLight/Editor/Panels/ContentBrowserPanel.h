@@ -2,6 +2,7 @@
 
 #include <array>
 #include <filesystem>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -32,6 +33,7 @@ namespace ProjectLight
         [[nodiscard]] bool NavigateTo(const std::filesystem::path& relativeDirectory);
         [[nodiscard]] bool NavigateUp();
         [[nodiscard]] ContentBrowserListing ListCurrentDirectory() const;
+        [[nodiscard]] ContentBrowserListing SearchAssets(std::string_view query) const;
 
     private:
         struct OperationDialogState
@@ -43,6 +45,9 @@ namespace ProjectLight
 
         const ProjectPaths& m_ProjectPaths;
         std::filesystem::path m_CurrentRelativeDirectory;
+        std::array<char, 256> m_SearchText{};
+        ContentBrowserListing m_SearchResults;
+        bool m_SearchDirty = false;
 
         OperationDialogState m_OperationDialog;
         std::error_code m_InlineOperationError;

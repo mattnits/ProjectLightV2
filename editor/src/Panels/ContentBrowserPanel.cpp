@@ -3,15 +3,20 @@
 #include <algorithm>
 #include <cstddef>
 #include <imgui.h>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #include "ProjectLight/Assets/AssetFileType.h"
 #include "ProjectLight/Assets/ProjectPath.h"
+#include "ProjectLight/Core/Ascii.h"
 #include "ProjectLight/Editor/Assets/AssetFileOperations.h"
 
 namespace
 {
+    constexpr char kAssetPathPayloadType[] = "PL_ASSET_PATH";
+
     void DrawEntryIcon(ImDrawList& drawList, ImVec2 position, float size, bool isDirectory,
                        ProjectLight::AssetFileType fileType) {
         const float x = position.x;
@@ -51,9 +56,29 @@ namespace
     std::filesystem::path PathFromUtf8(std::string_view input) {
         std::u8string bytes;
         bytes.reserve(input.size());
-        for (unsigned char byte : input)
+        for (unsigned char byte : input) {
             bytes.push_back(static_cast<char8_t>(byte));
+        }
         return std::filesystem::path{bytes};
+    }
+
+    std::optional<std::filesystem::path> PathFromPayload(const ImGuiPayload& payload) {
+        if (!payload.Data || payload.DataSize <= 0 || payload.DataSize > 4096)
+            return std::nullopt;
+
+        const std::string_view bytes{static_cast<const char*>(payload.Data),
+                                     static_cast<std::size_t>(payload.DataSize)};
+        if (bytes.find('\0') != std::string_view::npos)
+            return std::nullopt;
+
+        try {
+            const auto path = PathFromUtf8(bytes);
+            if (path.empty() || path.has_root_path() || path.filename().empty())
+                return std::nullopt;
+            return path;
+        } catch (const std::filesystem::filesystem_error&) {
+            return std::nullopt;
+        }
     }
 
     void DrawLabeledInput(const char* label, const char* id, char* buffer, std::size_t bufferSize) {
@@ -62,6 +87,25 @@ namespace
         ImGui::SameLine();
         ImGui::SetNextItemWidth(220.0F);
         ImGui::InputText(id, buffer, bufferSize);
+    }
+
+    const char* AssetErrorAdvice(const std::error_code& error) {
+        if (error == std::errc::permission_denied) {
+            return "Check permissions and keep the path inside Assets.";
+        }
+        if (error == std::errc::no_such_file_or_directory) {
+            return "Refresh the browser; the item or destination may have moved.";
+        }
+        if (error == std::errc::invalid_argument) {
+            return "Use a valid name or path inside Assets.";
+        }
+        if (error == std::errc::file_exists) {
+            return "Choose a different name or destination.";
+        }
+        if (error == std::errc::not_a_directory) {
+            return "Choose an existing folder as the destination.";
+        }
+        return "Check the path and try again.";
     }
 }
 
@@ -73,10 +117,30 @@ namespace ProjectLight
     void ContentBrowserPanel::OnImGuiRender() {
         if (ImGui::Begin("Content Browser")) {
             const bool atRoot = m_CurrentRelativeDirectory.empty();
+            const auto upDirectory = m_CurrentRelativeDirectory.parent_path();
 
             ImGui::BeginDisabled(atRoot);
-            if (ImGui::Button("Up"))
-                static_cast<void>(NavigateUp());
+            if (ImGui::Button("Up")) {
+                if (NavigateUp()) {
+                    m_SearchText[0] = '\0';
+                }
+            }
+            if (!atRoot && ImGui::BeginDragDropTarget()) {
+                if (const ImGuiPayload* payload =
+                        ImGui::AcceptDragDropPayload(kAssetPathPayloadType);
+                    payload && payload->IsDelivery()) {
+                    if (const auto source = PathFromPayload(*payload)) {
+                        m_InlineOperationError =
+                            MoveAssetEntry(m_ProjectPaths, *source, upDirectory);
+                        if (!m_InlineOperationError) {
+                            m_SearchDirty = true;
+                        }
+                    } else {
+                        m_InlineOperationError = std::make_error_code(std::errc::invalid_argument);
+                    }
+                }
+                ImGui::EndDragDropTarget();
+            }
             ImGui::EndDisabled();
 
             ImGui::SameLine();
@@ -91,6 +155,20 @@ namespace ProjectLight
                 location += "/" + m_CurrentRelativeDirectory.generic_string();
             ImGui::TextUnformatted(location.c_str());
 
+            ImGui::SetNextItemWidth(-90.0F);
+            const bool queryChanged = ImGui::InputTextWithHint(
+                "##SearchAssets", "Search assets...", m_SearchText.data(), m_SearchText.size());
+
+            ImGui::SameLine();
+            ImGui::BeginDisabled(m_SearchText[0] == '\0');
+            const bool refreshRequested = ImGui::Button("Refresh");
+            ImGui::EndDisabled();
+
+            if (m_SearchText[0] != '\0' && (queryChanged || refreshRequested || m_SearchDirty)) {
+                m_SearchResults = SearchAssets(m_SearchText.data());
+            }
+            m_SearchDirty = false;
+
             if (ImGui::BeginPopupModal("Create Folder", nullptr,
                                        ImGuiWindowFlags_AlwaysAutoResize)) {
                 DrawLabeledInput("name:", "##FolderName", m_OperationDialog.Input.data(),
@@ -100,38 +178,53 @@ namespace ProjectLight
                     m_OperationDialog.Error =
                         CreateAssetDirectory(m_ProjectPaths, m_CurrentRelativeDirectory,
                                              PathFromUtf8(m_OperationDialog.Input.data()));
-                    if (!m_OperationDialog.Error)
+                    if (!m_OperationDialog.Error) {
+                        m_SearchDirty = true;
                         ImGui::CloseCurrentPopup();
+                    }
                 }
 
                 ImGui::SameLine();
                 if (ImGui::Button("Cancel"))
                     ImGui::CloseCurrentPopup();
 
-                if (m_OperationDialog.Error)
-                    ImGui::TextWrapped("Could not create folder: %s",
-                                       m_OperationDialog.Error.message().c_str());
+                if (m_OperationDialog.Error) {
+                    ImGui::TextWrapped("Could not create folder: %s\n%s",
+                                       m_OperationDialog.Error.message().c_str(),
+                                       AssetErrorAdvice(m_OperationDialog.Error));
+                }
 
                 ImGui::EndPopup();
             }
 
             ImGui::Separator();
 
-            if (m_InlineOperationError)
-                ImGui::TextWrapped("Could not delete: %s",
-                                   m_InlineOperationError.message().c_str());
+            if (m_InlineOperationError) {
+                ImGui::TextWrapped("File operation failed: %s\n%s",
+                                   m_InlineOperationError.message().c_str(),
+                                   AssetErrorAdvice(m_InlineOperationError));
+            }
 
-            const ContentBrowserListing listing = ListCurrentDirectory();
+            const bool searching = m_SearchText[0] != '\0';
+            const ContentBrowserListing currentListing =
+                searching ? ContentBrowserListing{} : ListCurrentDirectory();
+            const ContentBrowserListing& listing = searching ? m_SearchResults : currentListing;
             if (listing.Error) {
-                ImGui::TextWrapped("Could not read folder: %s", listing.Error.message().c_str());
+                ImGui::TextWrapped(
+                    searching ? "Could not search assets: %s\n%s" : "Could not read folder: %s\n%s",
+                    listing.Error.message().c_str(), AssetErrorAdvice(listing.Error));
             } else if (listing.Entries.empty()) {
-                ImGui::TextDisabled("This folder is empty.");
+                ImGui::TextDisabled(searching ? "No matching assets." : "This folder is empty.");
             } else {
                 for (const ContentBrowserEntry& entry : listing.Entries) {
                     const auto utf8Name = entry.RelativePath.filename().u8string();
                     const std::string name{utf8Name.begin(), utf8Name.end()};
+                    const auto utf8Path = entry.RelativePath.generic_u8string();
+                    const std::string pathText{utf8Path.begin(), utf8Path.end()};
+                    const std::string& label = searching ? pathText : name;
 
-                    ImGui::PushID(name.c_str());
+                    ImGui::PushID(pathText.c_str());
+
                     const bool clicked =
                         ImGui::Selectable("##entry", false, ImGuiSelectableFlags_AllowDoubleClick,
                                           {0.0F, ImGui::GetFrameHeight()});
@@ -145,7 +238,20 @@ namespace ProjectLight
                     DrawEntryIcon(drawList, {rowMin.x + 4.0F, textY}, iconSize, entry.IsDirectory,
                                   ClassifyAssetFile(entry.RelativePath));
                     drawList.AddText({rowMin.x + iconSize + 10.0F, textY},
-                                     ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
+                                     ImGui::GetColorU32(ImGuiCol_Text), label.c_str());
+
+                    std::optional<std::filesystem::path> droppedSource;
+                    if (entry.IsDirectory && ImGui::BeginDragDropTarget()) {
+                        if (const ImGuiPayload* payload =
+                                ImGui::AcceptDragDropPayload(kAssetPathPayloadType);
+                            payload && payload->IsDelivery()) {
+                            droppedSource = PathFromPayload(*payload);
+                            if (!droppedSource)
+                                m_InlineOperationError =
+                                    std::make_error_code(std::errc::invalid_argument);
+                        }
+                        ImGui::EndDragDropTarget();
+                    }
 
                     bool renameRequested = false;
                     bool deleteRequested = false;
@@ -155,6 +261,14 @@ namespace ProjectLight
                         moveRequested = ImGui::MenuItem("Move");
                         deleteRequested = ImGui::MenuItem("Delete");
                         ImGui::EndPopup();
+                    }
+
+                    if (ImGui::BeginDragDropSource()) {
+                        const auto pathBytes = entry.RelativePath.generic_u8string();
+                        ImGui::SetDragDropPayload(kAssetPathPayloadType, pathBytes.data(),
+                                                  pathBytes.size());
+                        ImGui::TextUnformatted(name.c_str());
+                        ImGui::EndDragDropSource();
                     }
                     ImGui::PopID();
 
@@ -178,13 +292,26 @@ namespace ProjectLight
                     if (deleteRequested) {
                         m_InlineOperationError =
                             DeleteAssetEntry(m_ProjectPaths, entry.RelativePath);
-                        if (!m_InlineOperationError)
+                        if (!m_InlineOperationError) {
+                            m_SearchDirty = true;
                             break;
+                        }
+                    }
+
+                    if (droppedSource) {
+                        m_InlineOperationError =
+                            MoveAssetEntry(m_ProjectPaths, *droppedSource, entry.RelativePath);
+                        if (!m_InlineOperationError) {
+                            m_SearchDirty = true;
+                            break;
+                        }
                     }
 
                     if (clicked && entry.IsDirectory &&
                         ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                        static_cast<void>(NavigateTo(entry.RelativePath));
+                        if (NavigateTo(entry.RelativePath)) {
+                            m_SearchText[0] = '\0';
+                        }
                         break;
                     }
                 }
@@ -199,17 +326,21 @@ namespace ProjectLight
                 m_OperationDialog.Error =
                     RenameAssetEntry(m_ProjectPaths, m_OperationDialog.Source,
                                      PathFromUtf8(m_OperationDialog.Input.data()));
-                if (!m_OperationDialog.Error)
+                if (!m_OperationDialog.Error) {
+                    m_SearchDirty = true;
                     ImGui::CloseCurrentPopup();
+                }
             }
 
             ImGui::SameLine();
             if (ImGui::Button("Cancel"))
                 ImGui::CloseCurrentPopup();
 
-            if (m_OperationDialog.Error)
-                ImGui::TextWrapped("Could not rename: %s",
-                                   m_OperationDialog.Error.message().c_str());
+            if (m_OperationDialog.Error) {
+                ImGui::TextWrapped("Could not rename: %s\n%s",
+                                   m_OperationDialog.Error.message().c_str(),
+                                   AssetErrorAdvice(m_OperationDialog.Error));
+            }
 
             ImGui::EndPopup();
         }
@@ -223,17 +354,21 @@ namespace ProjectLight
                 m_OperationDialog.Error =
                     MoveAssetEntry(m_ProjectPaths, m_OperationDialog.Source,
                                    PathFromUtf8(m_OperationDialog.Input.data()));
-                if (!m_OperationDialog.Error)
+                if (!m_OperationDialog.Error) {
+                    m_SearchDirty = true;
                     ImGui::CloseCurrentPopup();
+                }
             }
 
             ImGui::SameLine();
             if (ImGui::Button("Cancel"))
                 ImGui::CloseCurrentPopup();
 
-            if (m_OperationDialog.Error)
-                ImGui::TextWrapped("Could not move: %s", m_OperationDialog.Error.message().c_str());
-
+            if (m_OperationDialog.Error) {
+                ImGui::TextWrapped("Could not move: %s\n%s",
+                                   m_OperationDialog.Error.message().c_str(),
+                                   AssetErrorAdvice(m_OperationDialog.Error));
+            }
             ImGui::EndPopup();
         }
         ImGui::End();
@@ -293,5 +428,46 @@ namespace ProjectLight
                   });
 
         return listing;
+    }
+
+    ContentBrowserListing ContentBrowserPanel::SearchAssets(std::string_view query) const {
+        namespace fs = std::filesystem;
+
+        if (query.empty()) {
+            return ListCurrentDirectory();
+        }
+
+        ContentBrowserListing results;
+        std::string foldedQuery{query};
+        FoldAsciiInPlace(foldedQuery);
+
+        try {
+            const fs::path& assetRoot = m_ProjectPaths.GetAssetRoot();
+            for (const auto& entry : fs::recursive_directory_iterator{assetRoot}) {
+                const fs::path relativePath = entry.path().lexically_relative(assetRoot);
+                const auto utf8Path = relativePath.generic_u8string();
+                std::string pathText{utf8Path.begin(), utf8Path.end()};
+
+                FoldAsciiInPlace(pathText);
+                if (pathText.find(foldedQuery) == std::string::npos) {
+                    continue;
+                }
+
+                results.Entries.push_back({relativePath, entry.is_directory()});
+            }
+        } catch (const fs::filesystem_error& error) {
+            results.Entries.clear();
+            results.Error = error.code();
+            return results;
+        }
+
+        std::sort(results.Entries.begin(), results.Entries.end(),
+                  [](const ContentBrowserEntry& left, const ContentBrowserEntry& right) {
+                      if (left.IsDirectory != right.IsDirectory) {
+                          return left.IsDirectory;
+                      }
+                      return left.RelativePath < right.RelativePath;
+                  });
+        return results;
     }
 }

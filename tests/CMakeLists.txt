@@ -9,6 +9,7 @@ add_executable(ProjectLightTests
     ${PROJECT_SOURCE_DIR}/editor/src/Picking/EntityPickMap.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Picking/ViewportCoords.cpp
     Core/AssetFileTypeTests.cpp
+    Core/AssetRegistryTests.cpp
     Core/CameraTests.cpp
     Core/EnTTIntegrationTests.cpp
     Core/EngineTests.cpp

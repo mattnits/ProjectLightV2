@@ -30,8 +30,9 @@ namespace ProjectLight
             }
 
             void TearDown() override {
-                if (!m_OwnsTempRoot)
+                if (!m_OwnsTempRoot) {
                     return;
+                }
 
                 std::error_code error;
                 fs::remove_all(m_TempRoot, error);
@@ -157,12 +158,94 @@ namespace ProjectLight
 
         std::error_code error;
         fs::create_directory_symlink(outside, m_AssetRoot / "Link", error);
-        if (error)
+        if (error) {
             GTEST_SKIP() << "Directory symlink unavailable: " << error.message();
+        }
 
         const ProjectPaths paths{m_ProjectRoot, "Assets"};
         ContentBrowserPanel browser{paths};
         EXPECT_FALSE(browser.NavigateTo("Link"));
         EXPECT_TRUE(browser.GetCurrentRelativeDirectory().empty());
+    }
+
+    TEST_F(ContentBrowserPanelTests, SearchFindsNestedFilesIgnoringAsciiCase) {
+        ASSERT_TRUE(fs::create_directories(m_AssetRoot / "Models" / "Props"));
+        ASSERT_TRUE(fs::create_directory(m_AssetRoot / "Textures"));
+        std::ofstream{m_AssetRoot / "Models" / "Props" / "Tree.GLB"}.put('m');
+        std::ofstream{m_AssetRoot / "Textures" / "tree.png"}.put('t');
+        std::ofstream{m_AssetRoot / "Models" / "Props" / "rock.obj"}.put('r');
+
+        const ProjectPaths paths{m_ProjectRoot, "Assets"};
+        ContentBrowserPanel browser{paths};
+        const auto results = browser.SearchAssets("tReE");
+
+        ASSERT_FALSE(results.Error) << results.Error.message();
+        ASSERT_EQ(results.Entries.size(), 2U);
+        EXPECT_EQ(results.Entries[0].RelativePath, fs::path{"Models"} / "Props" / "Tree.GLB");
+        EXPECT_EQ(results.Entries[1].RelativePath, fs::path{"Textures"} / "tree.png");
+    }
+
+    TEST_F(ContentBrowserPanelTests, SearchMatchesFullRelativePathAndFolders) {
+        ASSERT_TRUE(fs::create_directories(m_AssetRoot / "Models" / "Props"));
+        std::ofstream{m_AssetRoot / "Models" / "Props" / "rock.obj"}.put('r');
+        std::ofstream{m_AssetRoot / "Models" / "Props" / "tree.glb"}.put('t');
+
+        const ProjectPaths paths{m_ProjectRoot, "Assets"};
+        ContentBrowserPanel browser{paths};
+        const auto results = browser.SearchAssets("MODELS/PROPS");
+
+        ASSERT_FALSE(results.Error) << results.Error.message();
+        ASSERT_EQ(results.Entries.size(), 3U);
+        EXPECT_EQ(results.Entries[0].RelativePath, fs::path{"Models"} / "Props");
+        EXPECT_TRUE(results.Entries[0].IsDirectory);
+        EXPECT_EQ(results.Entries[1].RelativePath, fs::path{"Models"} / "Props" / "rock.obj");
+        EXPECT_EQ(results.Entries[2].RelativePath, fs::path{"Models"} / "Props" / "tree.glb");
+    }
+
+    TEST_F(ContentBrowserPanelTests, SearchSortsFoldersBeforeFilesByRelativePath) {
+        ASSERT_TRUE(fs::create_directory(m_AssetRoot / "Zebra"));
+        ASSERT_TRUE(fs::create_directory(m_AssetRoot / "Alpha"));
+        std::ofstream{m_AssetRoot / "zeta.txt"}.put('z');
+        std::ofstream{m_AssetRoot / "alpha.txt"}.put('a');
+
+        const ProjectPaths paths{m_ProjectRoot, "Assets"};
+        ContentBrowserPanel browser{paths};
+        const auto results = browser.SearchAssets("a");
+
+        ASSERT_FALSE(results.Error) << results.Error.message();
+        ASSERT_EQ(results.Entries.size(), 4U);
+        EXPECT_EQ(results.Entries[0].RelativePath, fs::path{"Alpha"});
+        EXPECT_EQ(results.Entries[1].RelativePath, fs::path{"Zebra"});
+        EXPECT_EQ(results.Entries[2].RelativePath, fs::path{"alpha.txt"});
+        EXPECT_EQ(results.Entries[3].RelativePath, fs::path{"zeta.txt"});
+    }
+
+    TEST_F(ContentBrowserPanelTests, EmptySearchUsesCurrentDirectoryAndNoMatchIsEmpty) {
+        ASSERT_TRUE(fs::create_directory(m_AssetRoot / "Models"));
+        std::ofstream{m_AssetRoot / "Models" / "tree.glb"}.put('t');
+        std::ofstream{m_AssetRoot / "root.txt"}.put('r');
+
+        const ProjectPaths paths{m_ProjectRoot, "Assets"};
+        ContentBrowserPanel browser{paths};
+        ASSERT_TRUE(browser.NavigateTo("Models"));
+
+        const auto emptyQuery = browser.SearchAssets("");
+        ASSERT_FALSE(emptyQuery.Error) << emptyQuery.Error.message();
+        ASSERT_EQ(emptyQuery.Entries.size(), 1U);
+        EXPECT_EQ(emptyQuery.Entries[0].RelativePath, fs::path{"Models"} / "tree.glb");
+
+        const auto noMatch = browser.SearchAssets("nothing-matches");
+        EXPECT_FALSE(noMatch.Error);
+        EXPECT_TRUE(noMatch.Entries.empty());
+    }
+
+    TEST_F(ContentBrowserPanelTests, SearchReportsMissingAssetRootWithoutPartialResults) {
+        const ProjectPaths paths{m_ProjectRoot, "Assets"};
+        ContentBrowserPanel browser{paths};
+        ASSERT_GT(fs::remove_all(m_AssetRoot), 0U);
+
+        const auto results = browser.SearchAssets("tree");
+        EXPECT_TRUE(results.Error);
+        EXPECT_TRUE(results.Entries.empty());
     }
 }

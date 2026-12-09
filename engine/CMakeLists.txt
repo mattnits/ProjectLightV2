@@ -23,6 +23,7 @@ add_library(ProjectLightEngine STATIC
     src/Scene/Entity.cpp
     src/Window/Window.cpp
     src/Assets/AssetMetadata.cpp
+    src/Assets/AssetRegistry.cpp
 )
 
 target_include_directories(ProjectLightEngine
