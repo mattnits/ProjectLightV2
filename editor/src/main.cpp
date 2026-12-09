@@ -1,4 +1,5 @@
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <utility>
 
@@ -10,7 +11,9 @@
 int main() {
 
     try {
-        ProjectLight::ProjectPaths paths{PROJECTLIGHT_EDITOR_DEFAULT_PROJECT_DIR, "Assets"};
+        const std::filesystem::path projectRoot{PROJECTLIGHT_EDITOR_DEFAULT_PROJECT_DIR};
+        std::filesystem::create_directories(projectRoot / "Assets");
+        ProjectLight::ProjectPaths paths{projectRoot, "Assets"};
 
         ProjectLight::WindowSpecification windowSpecification;
         windowSpecification.Title = "ProjectLight Editor";
