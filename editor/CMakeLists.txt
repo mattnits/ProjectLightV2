@@ -15,6 +15,7 @@ add_executable(ProjectLightEditor
     src/History/EntityTarget.cpp
     src/Panels/ContentBrowserPanel.cpp
     src/Assets/AssetFileOperations.cpp
+    src/UI/EditorMenuBar.cpp
 )
 
 target_include_directories(ProjectLightEditor

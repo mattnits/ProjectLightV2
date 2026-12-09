@@ -21,6 +21,7 @@ add_executable(ProjectLightTests
     Core/PrimitiveGeometryTests.cpp
     Core/RayTests.cpp
     Core/SceneTests.cpp
+    Core/SceneSerializerTests.cpp
     Core/ShaderFileTests.cpp
     Core/TimestepTests.cpp
     Core/UUIDTests.cpp
@@ -46,6 +47,7 @@ target_link_libraries(ProjectLightTests
         ProjectLightEngine
         GTest::gtest_main
         imgui
+        nlohmann_json::nlohmann_json
 )
 
 include(GoogleTest)

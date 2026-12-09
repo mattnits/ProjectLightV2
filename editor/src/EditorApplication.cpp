@@ -11,6 +11,7 @@
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
+#include <misc/cpp/imgui_stdlib.h>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -20,12 +21,14 @@
 #include "ProjectLight/Core/Log.h"
 #include "ProjectLight/Editor/Camera/EditorCameraPersistence.h"
 #include "ProjectLight/Editor/Picking/ViewportCoords.h"
+#include "ProjectLight/Editor/UI/EditorMenuBar.h"
 #include "ProjectLight/Input/Input.h"
 #include "ProjectLight/Math/BoundingBox.h"
 #include "ProjectLight/Math/Ray.h"
 #include "ProjectLight/Renderer/PrimitiveGeometry.h"
 #include "ProjectLight/Renderer/Renderer.h"
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
+#include "ProjectLight/Scene/SceneSerializer.h"
 
 #ifdef IMGUI_HAS_DOCK
 #include <imgui_internal.h>
@@ -135,7 +138,113 @@ namespace ProjectLight
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
+        EditorMenuAction menuAction = DrawEditorMenuBar();
         SetDefaultContainerDocks();
+
+        if (menuAction == EditorMenuAction::SaveScene) {
+            if (m_ScenePath) {
+                const std::filesystem::path path = *m_ScenePath;
+                if (!SaveSceneTo(path, m_SceneFileDialog.Error)) {
+                    ImGui::OpenPopup("Save Failed");
+                }
+            } else {
+                menuAction = EditorMenuAction::SaveSceneAs;
+            }
+        }
+
+        if (menuAction == EditorMenuAction::NewScene) {
+            ImGui::OpenPopup("Create New Scene");
+        }
+
+        if (ImGui::BeginPopupModal("Create New Scene", nullptr,
+                                   ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted("Discard the current scene and create a new one?");
+
+            if (ImGui::Button("Create")) {
+                ReplaceActiveScene(std::make_unique<Scene>(), std::nullopt);
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) {
+                ImGui::CloseCurrentPopup();
+            }
+
+            ImGui::EndPopup();
+        }
+
+        if (menuAction == EditorMenuAction::OpenScene) {
+            m_SceneFileDialog.Input.clear();
+            m_SceneFileDialog.Error.clear();
+            ImGui::OpenPopup("Open Scene");
+        }
+
+        if (ImGui::BeginPopupModal("Open Scene", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            const std::filesystem::path folder =
+                m_ProjectPaths.GetAssetRoot() / m_ContentBrowser.GetCurrentRelativeDirectory();
+            ImGui::TextWrapped("Folder: %s", folder.string().c_str());
+            ImGui::TextWrapped("Opening replaces the current scene and discards unsaved edits.");
+
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("name:");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(220.0F);
+            ImGui::InputText("##OpenSceneName", &m_SceneFileDialog.Input);
+            ImGui::TextDisabled(".plscene will be added if omitted");
+
+            ImGui::BeginDisabled();
+            ImGui::Button("Open");
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) {
+                ImGui::CloseCurrentPopup();
+            }
+
+            ImGui::EndPopup();
+        }
+
+        if (menuAction == EditorMenuAction::SaveSceneAs) {
+            m_SceneFileDialog.Input = m_ScenePath ? m_ScenePath->stem().string() : "Untitled";
+            m_SceneFileDialog.Error.clear();
+            ImGui::OpenPopup("Save Scene As");
+        }
+
+        if (ImGui::BeginPopupModal("Save Scene As", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            const std::filesystem::path folder =
+                m_ProjectPaths.GetAssetRoot() / m_ContentBrowser.GetCurrentRelativeDirectory();
+            ImGui::TextWrapped("Folder: %s", folder.string().c_str());
+
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("name:");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(220.0F);
+            ImGui::InputText("##SceneName", &m_SceneFileDialog.Input);
+            ImGui::TextDisabled(".plscene will be added");
+
+            if (!m_SceneFileDialog.Error.empty()) {
+                ImGui::TextWrapped("%s", m_SceneFileDialog.Error.c_str());
+            }
+
+            if (ImGui::Button("Save") && TrySaveSceneAs()) {
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) {
+                ImGui::CloseCurrentPopup();
+            }
+
+            ImGui::EndPopup();
+        }
+
+        if (ImGui::BeginPopupModal("Save Failed", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextWrapped("%s", m_SceneFileDialog.Error.c_str());
+
+            if (ImGui::Button("OK")) {
+                ImGui::CloseCurrentPopup();
+            }
+
+            ImGui::EndPopup();
+        }
+
         const Entity previousSelection = m_SelectedEntity;
         Entity entityToDuplicate;
         if (m_Hierarchy.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, entityToDuplicate)) {
@@ -437,5 +546,69 @@ namespace ProjectLight
         }
 
         m_SelectedEntity = pickedEntity;
+    }
+
+    void EditorApplication::ReplaceActiveScene(std::unique_ptr<Scene> replacement,
+                                               std::optional<std::filesystem::path> path) {
+        if (!replacement) {
+            return;
+        }
+
+        m_EditHistory.Clear();
+        m_EntityPickMap.Clear();
+        m_SelectedEntity = {};
+        m_ActiveScene = std::move(replacement);
+        m_ScenePath = std::move(path);
+    }
+
+    bool EditorApplication::SaveSceneTo(const std::filesystem::path& path, std::string& error) {
+        if (!SceneSerializer::Save(*m_ActiveScene, path, error)) {
+            return false;
+        }
+
+        m_ScenePath = path;
+        return true;
+    }
+
+    bool EditorApplication::TrySaveSceneAs() {
+        namespace fs = std::filesystem;
+        m_SceneFileDialog.Error.clear();
+
+        const fs::path name{m_SceneFileDialog.Input};
+        if (name.empty() || name == "." || name == ".." || name.has_root_path() ||
+            name.has_parent_path()) {
+            m_SceneFileDialog.Error = "Enter a file name without folders.";
+            return false;
+        }
+
+        fs::path fileName = name;
+        if (fileName.extension() != ".plscene") {
+            fileName += ".plscene";
+        }
+
+        try {
+            const auto path = m_ProjectPaths.ResolveAssetPath(
+                m_ContentBrowser.GetCurrentRelativeDirectory() / fileName);
+            if (!path) {
+                m_SceneFileDialog.Error = "Scene path must stay inside the Assets folder.";
+                return false;
+            }
+
+            std::error_code fileError;
+            const bool exists = fs::exists(*path, fileError);
+            if (fileError) {
+                m_SceneFileDialog.Error = "Could not inspect scene file: " + fileError.message();
+                return false;
+            }
+            if (exists && (!m_ScenePath || *path != *m_ScenePath)) {
+                m_SceneFileDialog.Error = "A scene with this name already exists.";
+                return false;
+            }
+
+            return SaveSceneTo(*path, m_SceneFileDialog.Error);
+        } catch (const fs::filesystem_error& exception) {
+            m_SceneFileDialog.Error = exception.what();
+            return false;
+        }
     }
 }

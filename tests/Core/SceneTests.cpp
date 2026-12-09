@@ -4,7 +4,9 @@
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <gtest/gtest.h>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -722,6 +724,45 @@ namespace ProjectLight
         scene.ForEachRootEntity(collectRoot);
         ASSERT_EQ(visited.size(), 1);
         EXPECT_EQ(visited.front(), child);
+    }
+
+    TEST(SceneTests, ReadOnlyEntityDataIterationReportsPersistentParentIDs) {
+        Scene scene;
+        const Entity root = scene.CreateEntityWithUUID(UUID{101}, "Root");
+        const Entity child = scene.CreateEntityWithUUID(UUID{202}, "Child");
+        scene.GetEntityTransform(child).Translation = {1.0F, 2.0F, 3.0F};
+        ASSERT_TRUE(scene.SetParent(child, root));
+        static_cast<void>(scene.AddComponent<MeshRendererComponent>(child));
+
+        const Scene& readOnlyScene = scene;
+        int callbackCount = 0;
+        bool sawRoot = false;
+        bool sawChild = false;
+        readOnlyScene.ForEachEntityData(
+            [&](UUID id, const std::string& name, const TransformComponent& transform,
+                std::optional<UUID> parentId, const MeshRendererComponent* meshRenderer) {
+                ++callbackCount;
+                if (id == UUID{101}) {
+                    sawRoot = true;
+                    EXPECT_EQ(name, "Root");
+                    EXPECT_FALSE(parentId.has_value());
+                    EXPECT_EQ(meshRenderer, nullptr);
+                } else if (id == UUID{202}) {
+                    sawChild = true;
+                    EXPECT_EQ(name, "Child");
+                    EXPECT_EQ(parentId, std::optional<UUID>{UUID{101}});
+                    EXPECT_EQ(transform.Translation.x, 1.0F);
+                    EXPECT_EQ(transform.Translation.y, 2.0F);
+                    EXPECT_EQ(transform.Translation.z, 3.0F);
+                    EXPECT_NE(meshRenderer, nullptr);
+                } else {
+                    ADD_FAILURE() << "Unexpected entity ID: " << id.GetValue();
+                }
+            });
+
+        EXPECT_EQ(callbackCount, 2);
+        EXPECT_TRUE(sawRoot);
+        EXPECT_TRUE(sawChild);
     }
 
     TEST(SceneTests, RenderIterationSkipsEntitiesWithoutUsableMesh) {

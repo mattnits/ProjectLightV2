@@ -1,6 +1,9 @@
 #pragma once
 
+#include <filesystem>
 #include <memory>
+#include <optional>
+#include <string>
 
 #include "ProjectLight/Assets/ProjectPath.h"
 #include "ProjectLight/Core/Application.h"
@@ -43,12 +46,23 @@ namespace ProjectLight
         void HandleFocusShortcut();
         void DuplicateEntity(Entity source);
         void HandleViewportSelection();
+        void ReplaceActiveScene(std::unique_ptr<Scene> replacement,
+                                std::optional<std::filesystem::path> path);
+        [[nodiscard]] bool SaveSceneTo(const std::filesystem::path& path, std::string& error);
+        [[nodiscard]] bool TrySaveSceneAs();
+
+        struct SceneFileDialogState
+        {
+            std::string Input;
+            std::string Error;
+        };
 
         Engine& m_Engine;
         ProjectPaths m_ProjectPaths;
         Shader m_MeshShader;
         Mesh m_CubeMesh;
         std::unique_ptr<Scene> m_ActiveScene;
+        std::optional<std::filesystem::path> m_ScenePath;
         Entity m_SelectedEntity;
         EntityPickMap m_EntityPickMap;
         EditHistory m_EditHistory;
@@ -63,5 +77,7 @@ namespace ProjectLight
         EditorCamera m_EditorCamera;
         GridRenderer m_GridRenderer;
         DebugLineRenderer m_DebugLineRenderer;
+
+        SceneFileDialogState m_SceneFileDialog;
     };
 }

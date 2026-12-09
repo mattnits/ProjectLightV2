@@ -42,6 +42,7 @@ add_subdirectory(third_party/glm)
 add_subdirectory(third_party/glad)
 add_subdirectory(third_party)
 add_subdirectory(third_party/entt)
+add_subdirectory(third_party/nlohmann_json)
 
 # Project targets
 add_subdirectory(engine)
