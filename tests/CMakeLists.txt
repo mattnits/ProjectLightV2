@@ -1,11 +1,14 @@
 add_executable(ProjectLightTests
+    ${PROJECT_SOURCE_DIR}/editor/src/Assets/AssetFileOperations.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Camera/EditorCamera.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Camera/EditorCameraPersistence.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/History/EditHistory.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/History/EntityTarget.cpp
+    ${PROJECT_SOURCE_DIR}/editor/src/Panels/ContentBrowserPanel.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Panels/HierarchyPanel.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Picking/EntityPickMap.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Picking/ViewportCoords.cpp
+    Core/AssetFileTypeTests.cpp
     Core/CameraTests.cpp
     Core/EnTTIntegrationTests.cpp
     Core/EngineTests.cpp
@@ -20,8 +23,10 @@ add_executable(ProjectLightTests
     Core/ShaderFileTests.cpp
     Core/TimestepTests.cpp
     Core/UUIDTests.cpp
+    Editor/AssetFileOperationsTests.cpp
     Editor/EditorCameraTests.cpp
     Editor/EditorCameraPersistenceTests.cpp
+    Editor/ContentBrowserPanelTests.cpp
     Editor/EditHistoryTests.cpp
     Editor/DuplicateEntityEditTests.cpp
     Editor/EntityPickMapTests.cpp

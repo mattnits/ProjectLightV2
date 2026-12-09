@@ -14,6 +14,7 @@
 #include <optional>
 #include <string>
 #include <system_error>
+#include <utility>
 
 #include "ProjectLight/Core/Engine.h"
 #include "ProjectLight/Core/Log.h"
@@ -45,10 +46,11 @@ namespace ProjectLight
         const glm::vec3 SelectionColor{1.0F, 0.6F, 0.1F};
     }
 
-    EditorApplication::EditorApplication(Engine& engine)
-        : m_Engine(engine),
+    EditorApplication::EditorApplication(Engine& engine, ProjectPaths projectPaths)
+        : m_Engine(engine), m_ProjectPaths(std::move(projectPaths)),
           m_MeshShader(Shader::FromFiles(MeshVertexShaderPath, MeshFragmentShaderPath)),
-          m_CubeMesh(PrimitiveGeometry::CreateCube(3)), m_ActiveScene(std::make_unique<Scene>()) {
+          m_CubeMesh(PrimitiveGeometry::CreateCube(3)), m_ActiveScene(std::make_unique<Scene>()),
+          m_ContentBrowser(m_ProjectPaths) {
         m_SelectedEntity = m_ActiveScene->CreateEntity("Cube");
 
         static_cast<void>(m_ActiveScene->AddComponent<MeshRendererComponent>(
@@ -155,6 +157,8 @@ namespace ProjectLight
         }
 
         m_Inspector.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, m_EditHistory);
+        m_ContentBrowser.OnImGuiRender();
+
         HandleHistoryShortcuts();
         if (!m_ActiveScene->IsValid(m_SelectedEntity)) {
             m_SelectedEntity = {};
@@ -299,6 +303,7 @@ namespace ProjectLight
             constexpr float LeftColumnRatio = 0.18F;
             constexpr float RightColumnRatio = 0.20F;
             constexpr float PerformanceHeightRatio = 0.18F;
+            constexpr float ContentBrowserHeightRatio = 0.25F;
 
             ImGui::DockBuilderAddNode(dockspaceID, ImGuiDockNodeFlags_DockSpace);
             ImGui::DockBuilderSetNodeSize(dockspaceID, viewport->WorkSize);
@@ -307,7 +312,10 @@ namespace ProjectLight
             ImGuiID rightID = 0;
             ImGuiID leftID = 0;
             ImGuiID performanceID = 0;
+            ImGuiID contentBrowserID = 0;
 
+            ImGui::DockBuilderSplitNode(centerID, ImGuiDir_Down, ContentBrowserHeightRatio,
+                                        &contentBrowserID, &centerID);
             ImGui::DockBuilderSplitNode(centerID, ImGuiDir_Right, RightColumnRatio, &rightID,
                                         &centerID);
             ImGui::DockBuilderSplitNode(centerID, ImGuiDir_Left,
@@ -315,6 +323,8 @@ namespace ProjectLight
                                         &centerID);
             ImGui::DockBuilderSplitNode(leftID, ImGuiDir_Up, PerformanceHeightRatio, &performanceID,
                                         &leftID);
+
+            ImGui::DockBuilderDockWindow("Content Browser", contentBrowserID);
             ImGui::DockBuilderDockWindow("Performance", performanceID);
             ImGui::DockBuilderDockWindow("Hierarchy", leftID);
             ImGui::DockBuilderDockWindow("Viewport", centerID);

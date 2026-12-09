@@ -1,4 +1,6 @@
 add_library(ProjectLightEngine STATIC
+    src/Assets/AssetFileType.cpp
+    src/Assets/ProjectPath.cpp
     src/Camera/Camera.cpp
     src/Core/Engine.cpp
     src/Core/FrameTimer.cpp
@@ -36,6 +38,10 @@ target_compile_features(ProjectLightEngine
     PUBLIC
         cxx_std_20
 )
+
+if(MSVC)
+    target_compile_options(ProjectLightEngine PUBLIC /EHsc)
+endif()
 
 target_link_libraries(ProjectLightEngine
     PUBLIC

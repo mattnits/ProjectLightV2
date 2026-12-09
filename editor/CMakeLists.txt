@@ -13,6 +13,8 @@ add_executable(ProjectLightEditor
     src/Widgets/CameraOrientationWidget.cpp
     src/Picking/ViewportCoords.cpp
     src/History/EntityTarget.cpp
+    src/Panels/ContentBrowserPanel.cpp
+    src/Assets/AssetFileOperations.cpp
 )
 
 target_include_directories(ProjectLightEditor
@@ -28,4 +30,5 @@ target_link_libraries(ProjectLightEditor
 
 target_compile_definitions(ProjectLightEditor PRIVATE
     PROJECTLIGHT_EDITOR_SHADER_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders\"
+    PROJECTLIGHT_EDITOR_DEFAULT_PROJECT_DIR=\"${PROJECT_SOURCE_DIR}/projects/EditorDev\"
 )
