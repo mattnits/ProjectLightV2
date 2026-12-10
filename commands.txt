@@ -30,3 +30,6 @@ To Fix all clang files formatting:
     or 
     
     .\scripts\format.ps1
+
+To get all external libraries on git branches:
+    git submodule update --init --recursive
