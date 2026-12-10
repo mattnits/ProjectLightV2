@@ -4,7 +4,7 @@
 
 namespace ProjectLight
 {
-    EditorMenuAction DrawEditorMenuBar() {
+    EditorMenuAction DrawEditorMenuBar(bool sceneDirty) {
         EditorMenuAction action = EditorMenuAction::None;
 
         if (ImGui::BeginMainMenuBar()) {
@@ -12,16 +12,19 @@ namespace ProjectLight
                 if (ImGui::MenuItem("New Scene")) {
                     action = EditorMenuAction::NewScene;
                 }
-                if (ImGui::MenuItem("Open Scene")) {
-                    action = EditorMenuAction::OpenScene;
-                }
                 if (ImGui::MenuItem("Save")) {
                     action = EditorMenuAction::SaveScene;
                 }
                 if (ImGui::MenuItem("Save As")) {
                     action = EditorMenuAction::SaveSceneAs;
                 }
+                if (ImGui::MenuItem("Open Scene")) {
+                    action = EditorMenuAction::OpenScene;
+                }
                 ImGui::EndMenu();
+            }
+            if (sceneDirty) {
+                ImGui::TextUnformatted("* Unsaved changes");
             }
             ImGui::EndMainMenuBar();
         }

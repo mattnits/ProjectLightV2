@@ -8,6 +8,7 @@ add_executable(ProjectLightTests
     ${PROJECT_SOURCE_DIR}/editor/src/Panels/HierarchyPanel.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Picking/EntityPickMap.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Picking/ViewportCoords.cpp
+    ${PROJECT_SOURCE_DIR}/editor/src/UI/EditorMenuActions/EditorFileActions.cpp
     Core/AssetFileTypeTests.cpp
     Core/AssetRegistryTests.cpp
     Core/CameraTests.cpp
@@ -28,6 +29,7 @@ add_executable(ProjectLightTests
     Editor/AssetFileOperationsTests.cpp
     Editor/EditorCameraTests.cpp
     Editor/EditorCameraPersistenceTests.cpp
+    Editor/EditorFileActionsTests.cpp
     Editor/ContentBrowserPanelTests.cpp
     Editor/EditHistoryTests.cpp
     Editor/DuplicateEntityEditTests.cpp

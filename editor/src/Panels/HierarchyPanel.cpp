@@ -11,6 +11,7 @@ namespace ProjectLight
 {
     bool HierarchyPanel::OnImGuiRender(Scene& scene, Entity& selectedEntity,
                                        Entity& entityToDuplicate) {
+        bool sceneChanged = false;
         entityToDuplicate = {};
         Entity entityToDelete;
         if (ImGui::Begin("Hierarchy")) {
@@ -27,6 +28,7 @@ namespace ProjectLight
             if (ImGui::BeginPopupContextWindow("HierarchyContext", popupFlags)) {
                 if (ImGui::MenuItem("Create Entity")) {
                     static_cast<void>(scene.CreateEntity("Entity"));
+                    sceneChanged = true;
                 }
 
                 ImGui::EndPopup();
@@ -41,10 +43,10 @@ namespace ProjectLight
                 selectedEntity = {};
             }
 
-            return destroyed;
+            return sceneChanged || destroyed;
         }
 
-        return false;
+        return sceneChanged;
     }
 
     void HierarchyPanel::DrawEntityNode(Scene& scene, Entity entity, Entity& selectedEntity,

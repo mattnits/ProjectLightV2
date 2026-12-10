@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -34,11 +35,13 @@ namespace ProjectLight
         [[nodiscard]] bool CommitEdit(Scene& scene);
         [[nodiscard]] bool CancelEdit(Scene& scene);
         [[nodiscard]] bool HasActiveEdit() const;
+        [[nodiscard]] std::uint64_t GetChangeRevision() const noexcept;
 
     private:
         static constexpr std::size_t MaximumEdits = 100;
         std::vector<EditorEdit> m_Edits;
         std::size_t m_NextEditIndex = 0;
+        std::uint64_t m_ChangeRevision = 0;
         std::optional<EditorEdit> m_ActiveEdit;
 
         [[nodiscard]] static bool IsUnchanged(const EditorEdit& edit);

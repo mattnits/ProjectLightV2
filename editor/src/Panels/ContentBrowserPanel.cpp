@@ -17,6 +17,15 @@ namespace
 {
     constexpr char kAssetPathPayloadType[] = "PL_ASSET_PATH";
 
+    enum class EntryAction
+    {
+        None,
+        Rename,
+        Move,
+        Delete,
+        DuplicateScene
+    };
+
     void DrawEntryIcon(ImDrawList& drawList, ImVec2 position, float size, bool isDirectory,
                        ProjectLight::AssetFileType fileType) {
         const float x = position.x;
@@ -253,13 +262,22 @@ namespace ProjectLight
                         ImGui::EndDragDropTarget();
                     }
 
-                    bool renameRequested = false;
-                    bool deleteRequested = false;
-                    bool moveRequested = false;
+                    EntryAction requestedAction = EntryAction::None;
                     if (ImGui::BeginPopupContextItem()) {
-                        renameRequested = ImGui::MenuItem("Rename");
-                        moveRequested = ImGui::MenuItem("Move");
-                        deleteRequested = ImGui::MenuItem("Delete");
+                        if (ImGui::MenuItem("Rename")) {
+                            requestedAction = EntryAction::Rename;
+                        }
+                        if (ImGui::MenuItem("Move")) {
+                            requestedAction = EntryAction::Move;
+                        }
+                        if (!entry.IsDirectory && entry.RelativePath.extension() == ".plscene") {
+                            if (ImGui::MenuItem("Duplicate Scene")) {
+                                requestedAction = EntryAction::DuplicateScene;
+                            }
+                        }
+                        if (ImGui::MenuItem("Delete")) {
+                            requestedAction = EntryAction::Delete;
+                        }
                         ImGui::EndPopup();
                     }
 
@@ -272,7 +290,7 @@ namespace ProjectLight
                     }
                     ImGui::PopID();
 
-                    if (renameRequested) {
+                    if (requestedAction == EntryAction::Rename) {
                         m_OperationDialog = {};
                         m_OperationDialog.Source = entry.RelativePath;
 
@@ -284,12 +302,31 @@ namespace ProjectLight
 
                         ImGui::OpenPopup("Rename Entry");
                     }
-                    if (moveRequested) {
+                    if (requestedAction == EntryAction::Move) {
                         m_OperationDialog = {};
                         m_OperationDialog.Source = entry.RelativePath;
                         ImGui::OpenPopup("Move Entry");
                     }
-                    if (deleteRequested) {
+                    if (requestedAction == EntryAction::DuplicateScene) {
+                        m_OperationDialog = {};
+                        m_OperationDialog.Source = entry.RelativePath;
+
+                        const auto utf8Stem = entry.RelativePath.stem().u8string();
+                        std::string proposedName{utf8Stem.begin(), utf8Stem.end()};
+                        proposedName += " Copy.plscene";
+
+                        if (proposedName.size() >= m_OperationDialog.Input.size()) {
+                            m_OperationDialog.Error =
+                                std::make_error_code(std::errc::filename_too_long);
+                        } else {
+                            std::copy(proposedName.begin(), proposedName.end(),
+                                      m_OperationDialog.Input.begin());
+                        }
+
+                        ImGui::OpenPopup("Duplicate Scene");
+                    }
+
+                    if (requestedAction == EntryAction::Delete) {
                         m_InlineOperationError =
                             DeleteAssetEntry(m_ProjectPaths, entry.RelativePath);
                         if (!m_InlineOperationError) {
@@ -369,6 +406,36 @@ namespace ProjectLight
                                    m_OperationDialog.Error.message().c_str(),
                                    AssetErrorAdvice(m_OperationDialog.Error));
             }
+            ImGui::EndPopup();
+        }
+
+        if (ImGui::BeginPopupModal("Duplicate Scene", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+            ImGui::TextUnformatted("Copies the saved file; unsaved edits are not included.");
+            DrawLabeledInput("name:", "##DuplicateSceneName", m_OperationDialog.Input.data(),
+                             m_OperationDialog.Input.size());
+            ImGui::TextDisabled("Name must end in .plscene.");
+
+            if (ImGui::Button("Duplicate")) {
+                m_OperationDialog.Error =
+                    DuplicateSceneFile(m_ProjectPaths, m_OperationDialog.Source,
+                                       PathFromUtf8(m_OperationDialog.Input.data()));
+                if (!m_OperationDialog.Error) {
+                    m_SearchDirty = true;
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel")) {
+                ImGui::CloseCurrentPopup();
+            }
+
+            if (m_OperationDialog.Error) {
+                ImGui::TextWrapped("Could not duplicate scene: %s\n%s",
+                                   m_OperationDialog.Error.message().c_str(),
+                                   AssetErrorAdvice(m_OperationDialog.Error));
+            }
+
             ImGui::EndPopup();
         }
         ImGui::End();

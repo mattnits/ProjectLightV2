@@ -18,4 +18,7 @@ namespace ProjectLight
                    const std::filesystem::path& destinationRelativeDirectory);
     [[nodiscard]] std::error_code DeleteAssetEntry(const ProjectPaths& paths,
                                                    const std::filesystem::path& sourceRelativePath);
+    [[nodiscard]] std::error_code
+    DuplicateSceneFile(const ProjectPaths& paths, const std::filesystem::path& sourceRelativePath,
+                       const std::filesystem::path& duplicateFileName);
 }

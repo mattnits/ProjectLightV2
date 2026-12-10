@@ -1,7 +1,9 @@
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <glm/vec3.hpp>
 #include <gtest/gtest.h>
 #include <limits>
 #include <memory>
@@ -9,6 +11,12 @@
 #include <optional>
 #include <string>
 #include <system_error>
+
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <Windows.h>
+#endif
 
 #include "ProjectLight/Core/UUID.h"
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
@@ -149,8 +157,73 @@ namespace ProjectLight
         std::string error;
 
         EXPECT_FALSE(SceneSerializer::Save(scene, sceneFile, error));
-        EXPECT_NE(error.find("Could not open scene file for writing"), std::string::npos);
+        EXPECT_NE(error.find("Could not open temporary scene file"), std::string::npos);
         EXPECT_FALSE(fs::exists(sceneFile.parent_path()));
+    }
+
+    TEST_F(SceneSerializerTests, ReplacesExistingSceneAndRemovesTemporaryFile) {
+        Scene scene;
+        const Entity entity = scene.CreateEntityWithUUID(UUID{42}, "Before");
+        const fs::path sceneFile = m_TempRoot / "existing.plscene";
+        std::string error;
+        ASSERT_TRUE(SceneSerializer::Save(scene, sceneFile, error)) << error;
+
+        scene.SetEntityName(entity, "After");
+        scene.GetEntityTransform(entity).Translation = {1.0F, 2.0F, 3.0F};
+        ASSERT_TRUE(SceneSerializer::Save(scene, sceneFile, error)) << error;
+        EXPECT_TRUE(error.empty());
+
+        std::unique_ptr<Scene> loaded = SceneSerializer::Load(sceneFile, error);
+        ASSERT_NE(loaded, nullptr) << error;
+        const Entity restored = loaded->FindEntityByUUID(UUID{42});
+        ASSERT_TRUE(restored.IsValid());
+        EXPECT_EQ(loaded->GetEntityName(restored), "After");
+        EXPECT_EQ(loaded->GetEntityTransform(restored).Translation, (glm::vec3{1.0F, 2.0F, 3.0F}));
+
+        std::size_t fileCount = 0;
+        for (const auto& entry : fs::directory_iterator{m_TempRoot}) {
+            ++fileCount;
+            EXPECT_EQ(entry.path(), sceneFile);
+        }
+        EXPECT_EQ(fileCount, 1U);
+    }
+
+    TEST_F(SceneSerializerTests, FailedPublishPreservesExistingSceneAndRemovesTemporaryFile) {
+#ifdef _WIN32
+        Scene scene;
+        const Entity entity = scene.CreateEntityWithUUID(UUID{42}, "Before");
+        const fs::path sceneFile = m_TempRoot / "existing.plscene";
+        std::string error;
+        ASSERT_TRUE(SceneSerializer::Save(scene, sceneFile, error)) << error;
+
+        scene.SetEntityName(entity, "After");
+        const HANDLE lockedFile =
+            CreateFileW(sceneFile.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                        FILE_ATTRIBUTE_NORMAL, nullptr);
+        ASSERT_NE(lockedFile, INVALID_HANDLE_VALUE) << GetLastError();
+
+        const bool saved = SceneSerializer::Save(scene, sceneFile, error);
+        ASSERT_NE(CloseHandle(lockedFile), 0);
+
+        EXPECT_FALSE(saved);
+        EXPECT_NE(error.find("Could not replace scene file"), std::string::npos);
+        EXPECT_NE(error.find(sceneFile.string()), std::string::npos);
+
+        std::unique_ptr<Scene> loaded = SceneSerializer::Load(sceneFile, error);
+        ASSERT_NE(loaded, nullptr) << error;
+        const Entity restored = loaded->FindEntityByUUID(UUID{42});
+        ASSERT_TRUE(restored.IsValid());
+        EXPECT_EQ(loaded->GetEntityName(restored), "Before");
+
+        std::size_t fileCount = 0;
+        for (const auto& entry : fs::directory_iterator{m_TempRoot}) {
+            ++fileCount;
+            EXPECT_EQ(entry.path(), sceneFile);
+        }
+        EXPECT_EQ(fileCount, 1U);
+#else
+        GTEST_SKIP() << "Windows file-sharing test";
+#endif
     }
 
     TEST_F(SceneSerializerTests, RejectsNonFiniteTransformWithoutReplacingExistingFile) {
@@ -167,6 +240,10 @@ namespace ProjectLight
         std::string error;
         EXPECT_FALSE(SceneSerializer::Save(scene, sceneFile, error));
         EXPECT_NE(error.find("non-finite"), std::string::npos);
+        EXPECT_NE(error.find(sceneFile.string()), std::string::npos);
+        EXPECT_NE(error.find(std::to_string(scene.GetEntityUUID(entity).GetValue())),
+                  std::string::npos);
+        EXPECT_NE(error.find("transform.rotationDegrees"), std::string::npos);
 
         std::ifstream unchanged{sceneFile, std::ios::binary};
         ASSERT_TRUE(unchanged.is_open());
@@ -188,7 +265,10 @@ namespace ProjectLight
 
         std::string error;
         EXPECT_FALSE(SceneSerializer::Save(scene, sceneFile, error));
-        EXPECT_NE(error.find("mesh asset handle"), std::string::npos);
+        EXPECT_NE(error.find(sceneFile.string()), std::string::npos);
+        EXPECT_NE(error.find(std::to_string(scene.GetEntityUUID(entity).GetValue())),
+                  std::string::npos);
+        EXPECT_NE(error.find("meshRenderer.meshAsset"), std::string::npos);
 
         std::ifstream unchanged{sceneFile, std::ios::binary};
         ASSERT_TRUE(unchanged.is_open());
@@ -232,7 +312,8 @@ namespace ProjectLight
 
         std::string error;
         EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
-        EXPECT_NE(error.find("Could not parse scene"), std::string::npos);
+        EXPECT_NE(error.find("Could not load scene"), std::string::npos);
+        EXPECT_NE(error.find(sceneFile.string()), std::string::npos);
 
         std::ofstream futureVersion{sceneFile, std::ios::binary | std::ios::trunc};
         ASSERT_TRUE(futureVersion.is_open());
@@ -240,7 +321,41 @@ namespace ProjectLight
         futureVersion.close();
 
         EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
-        EXPECT_EQ(error, "Invalid or unsupported scene format");
+        EXPECT_EQ(error, "Scene '" + sceneFile.string() +
+                             "': unsupported scene version 2 (supported version: 1)");
+    }
+
+    TEST_F(SceneSerializerTests, LoadRejectsMissingAndNonIntegerVersions) {
+        const fs::path sceneFile = m_TempRoot / "invalid-version.plscene";
+        std::string error;
+
+        ASSERT_TRUE(WriteDocument(sceneFile, {{"entities", nlohmann::json::array()}}));
+        EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
+        EXPECT_EQ(error, "Scene '" + sceneFile.string() + "': invalid scene version");
+
+        for (const nlohmann::json& invalidVersion :
+             {nlohmann::json("1"), nlohmann::json(1.5), nlohmann::json(true),
+              nlohmann::json(nullptr)}) {
+            ASSERT_TRUE(WriteDocument(
+                sceneFile, {{"version", invalidVersion}, {"entities", nlohmann::json::array()}}));
+            EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
+            EXPECT_EQ(error, "Scene '" + sceneFile.string() + "': invalid scene version");
+        }
+    }
+
+    TEST_F(SceneSerializerTests, LoadReportsUnsupportedOlderVersionWithoutChangingFile) {
+        const fs::path sceneFile = m_TempRoot / "older-version.plscene";
+        const nlohmann::json document = {{"version", 0}, {"entities", nlohmann::json::array()}};
+        ASSERT_TRUE(WriteDocument(sceneFile, document));
+        std::string error;
+
+        EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
+        EXPECT_EQ(error, "Scene '" + sceneFile.string() +
+                             "': unsupported scene version 0 (supported version: 1)");
+
+        std::ifstream input{sceneFile, std::ios::binary};
+        ASSERT_TRUE(input.is_open());
+        EXPECT_EQ(nlohmann::json::parse(input), document);
     }
 
     TEST_F(SceneSerializerTests, LoadRejectsInvalidEntityRecord) {
@@ -252,7 +367,21 @@ namespace ProjectLight
 
         std::string error;
         EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
-        EXPECT_EQ(error, "Invalid entity record");
+        EXPECT_EQ(error,
+                  "Could not load scene '" + sceneFile.string() + "': entities[0] is missing id");
+    }
+
+    TEST_F(SceneSerializerTests, LoadNamesMissingAndInvalidEntitiesArray) {
+        const fs::path sceneFile = m_TempRoot / "invalid-root.plscene";
+        std::string error;
+
+        ASSERT_TRUE(WriteDocument(sceneFile, {{"version", 1}}));
+        EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
+        EXPECT_EQ(error, "Scene '" + sceneFile.string() + "': is missing entities");
+
+        ASSERT_TRUE(WriteDocument(sceneFile, {{"version", 1}, {"entities", "not an array"}}));
+        EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
+        EXPECT_EQ(error, "Scene '" + sceneFile.string() + "': entities must be an array");
     }
 
     TEST_F(SceneSerializerTests, RoundTripsPersistentIDsTransformsAndForwardParentReference) {
@@ -287,6 +416,44 @@ namespace ProjectLight
         EXPECT_EQ(restored.Translation, transform.Translation);
         EXPECT_EQ(restored.Rotation, transform.Rotation);
         EXPECT_EQ(restored.Scale, transform.Scale);
+    }
+
+    TEST_F(SceneSerializerTests, RepresentativeSceneIsEquivalentAfterSaveLoadSave) {
+        Scene source;
+        const Entity grandchild =
+            source.CreateEntityWithUUID(UUID{9007199254740997ULL}, "Grandchild");
+        const Entity child = source.CreateEntityWithUUID(UUID{9007199254740995ULL}, "Child");
+        const Entity root = source.CreateEntityWithUUID(UUID{9007199254740993ULL}, "Root");
+        static_cast<void>(source.CreateEntityWithUUID(UUID{9007199254740999ULL}, "Other root"));
+        ASSERT_TRUE(source.SetParent(child, root));
+        ASSERT_TRUE(source.SetParent(grandchild, child));
+
+        auto& childTransform = source.GetEntityTransform(child);
+        childTransform.Translation = {1.25F, -2.0F, 3.5F};
+        childTransform.Rotation = {15.0F, 30.0F, -45.0F};
+        childTransform.Scale = {2.0F, 1.5F, 0.5F};
+        source.GetEntityTransform(grandchild).Translation = {-1.0F, 4.0F, 2.0F};
+
+        auto& renderer = source.AddComponent<MeshRendererComponent>(grandchild);
+        renderer.MeshAsset = AssetHandle{9007199254740991ULL};
+        renderer.IsVisible = false;
+
+        const fs::path firstFile = m_TempRoot / "first.plscene";
+        const fs::path secondFile = m_TempRoot / "second.plscene";
+        std::string error;
+        ASSERT_TRUE(SceneSerializer::Save(source, firstFile, error)) << error;
+        std::unique_ptr<Scene> loaded = SceneSerializer::Load(firstFile, error);
+        ASSERT_NE(loaded, nullptr) << error;
+        ASSERT_TRUE(SceneSerializer::Save(*loaded, secondFile, error)) << error;
+
+        std::ifstream firstInput{firstFile, std::ios::binary};
+        std::ifstream secondInput{secondFile, std::ios::binary};
+        ASSERT_TRUE(firstInput.is_open());
+        ASSERT_TRUE(secondInput.is_open());
+        const nlohmann::json firstDocument = nlohmann::json::parse(firstInput);
+        const nlohmann::json secondDocument = nlohmann::json::parse(secondInput);
+        ASSERT_EQ(firstDocument.at("entities").size(), 4U);
+        EXPECT_EQ(secondDocument, firstDocument);
     }
 
     TEST_F(SceneSerializerTests, LoadRestoresMeshRendererAssetHandleAndVisibility) {
@@ -342,7 +509,9 @@ namespace ProjectLight
             document["entities"][0]["meshRenderer"] = invalidRenderer;
             ASSERT_TRUE(WriteDocument(sceneFile, document));
             EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
-            EXPECT_EQ(error, "Invalid entity record");
+            EXPECT_NE(error.find(sceneFile.string()), std::string::npos);
+            EXPECT_NE(error.find("entities[0]"), std::string::npos);
+            EXPECT_NE(error.find("meshRenderer"), std::string::npos);
         }
     }
 
@@ -362,26 +531,30 @@ namespace ProjectLight
         document["unknownRootField"] = true;
         ASSERT_TRUE(WriteDocument(sceneFile, document));
         EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
-        EXPECT_EQ(error, "Invalid or unsupported scene format");
+        EXPECT_EQ(error, "Scene '" + sceneFile.string() + "': has an unsupported root field");
 
         document = baseDocument;
         document["entities"][0]["unknownComponent"] = true;
         ASSERT_TRUE(WriteDocument(sceneFile, document));
         EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
-        EXPECT_EQ(error, "Invalid entity record");
+        EXPECT_NE(error.find(sceneFile.string()), std::string::npos);
+        EXPECT_NE(error.find("entities[0] has an unsupported entity field"), std::string::npos);
 
         document = baseDocument;
         document["entities"][0]["transform"]["unknownField"] = true;
         ASSERT_TRUE(WriteDocument(sceneFile, document));
         EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
-        EXPECT_EQ(error, "Invalid entity record");
+        EXPECT_NE(error.find(sceneFile.string()), std::string::npos);
+        EXPECT_NE(error.find("entities[0] has an unsupported transform field"), std::string::npos);
 
         document = baseDocument;
         document["entities"][0]["meshRenderer"] = {
             {"meshAsset", "42"}, {"visible", true}, {"unknownField", true}};
         ASSERT_TRUE(WriteDocument(sceneFile, document));
         EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
-        EXPECT_EQ(error, "Invalid entity record");
+        EXPECT_NE(error.find(sceneFile.string()), std::string::npos);
+        EXPECT_NE(error.find("entities[0] has an unsupported meshRenderer field"),
+                  std::string::npos);
     }
 
     TEST_F(SceneSerializerTests, LoadRejectsMissingAndCyclicParentReferences) {
@@ -401,13 +574,15 @@ namespace ProjectLight
         document["entities"][1]["parent"] = "999";
         ASSERT_TRUE(WriteDocument(sceneFile, document));
         EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
-        EXPECT_NE(error.find("Missing or cyclic parent"), std::string::npos);
+        EXPECT_NE(error.find(sceneFile.string()), std::string::npos);
+        EXPECT_NE(error.find("entity 2 references missing parent 999"), std::string::npos);
 
         document["entities"][0]["parent"] = "2";
         document["entities"][1]["parent"] = "1";
         ASSERT_TRUE(WriteDocument(sceneFile, document));
         EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
-        EXPECT_NE(error.find("Missing or cyclic parent"), std::string::npos);
+        EXPECT_NE(error.find(sceneFile.string()), std::string::npos);
+        EXPECT_NE(error.find("cyclic parent relationship"), std::string::npos);
     }
 
     TEST_F(SceneSerializerTests, LoadRejectsDuplicateIDAndInvalidTransform) {
@@ -427,11 +602,14 @@ namespace ProjectLight
         ASSERT_TRUE(WriteDocument(sceneFile, document));
         EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
         EXPECT_NE(error.find("already exists"), std::string::npos);
+        EXPECT_NE(error.find(sceneFile.string()), std::string::npos);
+        EXPECT_NE(error.find("entities[1] (id 1)"), std::string::npos);
 
         document["entities"][1]["id"] = "2";
         document["entities"][1]["transform"]["scale"] = nlohmann::json::array({1, 2});
         ASSERT_TRUE(WriteDocument(sceneFile, document));
         EXPECT_EQ(SceneSerializer::Load(sceneFile, error), nullptr);
-        EXPECT_EQ(error, "Invalid entity record");
+        EXPECT_NE(error.find(sceneFile.string()), std::string::npos);
+        EXPECT_NE(error.find("entities[1] has invalid transform.scale"), std::string::npos);
     }
 }
