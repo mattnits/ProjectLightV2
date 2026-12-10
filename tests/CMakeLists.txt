@@ -8,6 +8,7 @@ add_executable(ProjectLightTests
     ${PROJECT_SOURCE_DIR}/editor/src/Panels/HierarchyPanel.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Picking/EntityPickMap.cpp
     ${PROJECT_SOURCE_DIR}/editor/src/Picking/ViewportCoords.cpp
+    ${PROJECT_SOURCE_DIR}/editor/src/UI/EditorMenuActions/EditorFileActions.cpp
     Core/AssetFileTypeTests.cpp
     Core/AssetRegistryTests.cpp
     Core/CameraTests.cpp
@@ -21,12 +22,14 @@ add_executable(ProjectLightTests
     Core/PrimitiveGeometryTests.cpp
     Core/RayTests.cpp
     Core/SceneTests.cpp
+    Core/SceneSerializerTests.cpp
     Core/ShaderFileTests.cpp
     Core/TimestepTests.cpp
     Core/UUIDTests.cpp
     Editor/AssetFileOperationsTests.cpp
     Editor/EditorCameraTests.cpp
     Editor/EditorCameraPersistenceTests.cpp
+    Editor/EditorFileActionsTests.cpp
     Editor/ContentBrowserPanelTests.cpp
     Editor/EditHistoryTests.cpp
     Editor/DuplicateEntityEditTests.cpp
@@ -46,6 +49,7 @@ target_link_libraries(ProjectLightTests
         ProjectLightEngine
         GTest::gtest_main
         imgui
+        nlohmann_json::nlohmann_json
 )
 
 include(GoogleTest)

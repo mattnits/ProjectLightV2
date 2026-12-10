@@ -11,6 +11,8 @@
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_opengl3.h>
+#include <memory>
+#include <misc/cpp/imgui_stdlib.h>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -20,12 +22,14 @@
 #include "ProjectLight/Core/Log.h"
 #include "ProjectLight/Editor/Camera/EditorCameraPersistence.h"
 #include "ProjectLight/Editor/Picking/ViewportCoords.h"
+#include "ProjectLight/Editor/UI/EditorMenuBar.h"
 #include "ProjectLight/Input/Input.h"
 #include "ProjectLight/Math/BoundingBox.h"
 #include "ProjectLight/Math/Ray.h"
 #include "ProjectLight/Renderer/PrimitiveGeometry.h"
 #include "ProjectLight/Renderer/Renderer.h"
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
+#include "ProjectLight/Scene/SceneSerializer.h"
 
 #ifdef IMGUI_HAS_DOCK
 #include <imgui_internal.h>
@@ -50,9 +54,9 @@ namespace ProjectLight
         : m_Engine(engine), m_ProjectPaths(std::move(projectPaths)),
           m_MeshShader(Shader::FromFiles(MeshVertexShaderPath, MeshFragmentShaderPath)),
           m_CubeMesh(PrimitiveGeometry::CreateCube(3)), m_ActiveScene(std::make_unique<Scene>()),
-          m_ContentBrowser(m_ProjectPaths) {
-        m_SelectedEntity = m_ActiveScene->CreateEntity("Cube");
+          m_ContentBrowser(m_ProjectPaths), m_FileActions(m_ProjectPaths) {
 
+        m_SelectedEntity = m_ActiveScene->CreateEntity("Cube");
         static_cast<void>(m_ActiveScene->AddComponent<MeshRendererComponent>(
             m_SelectedEntity, MeshRendererComponent{
                                   .MeshResource = &m_CubeMesh,
@@ -135,21 +139,33 @@ namespace ProjectLight
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
+        const EditorMenuAction menuAction = DrawEditorMenuBar(m_SceneDirty);
         SetDefaultContainerDocks();
+
+        if (std::unique_ptr<Scene> replacement = m_FileActions.OnImGuiRender(
+                menuAction, *m_ActiveScene, m_ContentBrowser.GetCurrentRelativeDirectory())) {
+            ReplaceActiveScene(std::move(replacement));
+        }
+
+        if (m_FileActions.WasSceneSavedThisFrame()) {
+            m_SceneDirty = false;
+        }
+
+        const auto editRevisionBeforeSceneUI = m_EditHistory.GetChangeRevision();
+
         const Entity previousSelection = m_SelectedEntity;
         Entity entityToDuplicate;
         if (m_Hierarchy.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, entityToDuplicate)) {
             m_EditHistory.Clear();
+            m_SceneDirty = true;
         }
 
         if (m_ActiveScene->IsValid(entityToDuplicate)) {
             DuplicateEntity(entityToDuplicate);
         }
-
         if (!m_ActiveScene->IsValid(m_SelectedEntity)) {
             m_SelectedEntity = {};
         }
-
         if (previousSelection != m_SelectedEntity && m_EditHistory.HasActiveEdit()) {
             if (!m_EditHistory.CommitEdit(*m_ActiveScene)) {
                 m_EditHistory.Clear();
@@ -209,6 +225,9 @@ namespace ProjectLight
         m_Viewport.EndRender();
 
         HandleViewportSelection();
+        if (m_EditHistory.GetChangeRevision() != editRevisionBeforeSceneUI) {
+            m_SceneDirty = true;
+        }
         m_PerformancePanel.OnImGuiRender(renderer.GetStatistics(),
                                          renderer.GetPerformanceMeasurements(), m_LastTimestep);
 
@@ -437,5 +456,17 @@ namespace ProjectLight
         }
 
         m_SelectedEntity = pickedEntity;
+    }
+
+    void EditorApplication::ReplaceActiveScene(std::unique_ptr<Scene> replacement) {
+        if (!replacement) {
+            return;
+        }
+
+        m_EditHistory.Clear();
+        m_EntityPickMap.Clear();
+        m_SelectedEntity = {};
+        m_ActiveScene = std::move(replacement);
+        m_SceneDirty = false;
     }
 }

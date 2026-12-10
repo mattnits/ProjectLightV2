@@ -1,6 +1,9 @@
 #pragma once
 
+#include <filesystem>
 #include <memory>
+#include <optional>
+#include <string>
 
 #include "ProjectLight/Assets/ProjectPath.h"
 #include "ProjectLight/Core/Application.h"
@@ -14,6 +17,8 @@
 #include "ProjectLight/Editor/Panels/ViewportPanel.h"
 #include "ProjectLight/Editor/Picking/EntityPickMap.h"
 #include "ProjectLight/Editor/Renderer/GridRenderer.h"
+#include "ProjectLight/Editor/UI/EditorMenuActions/EditorFileActions.h"
+#include "ProjectLight/Editor/UI/EditorMenuBar.h"
 #include "ProjectLight/Renderer/DebugLineRenderer.h"
 #include "ProjectLight/Renderer/Mesh.h"
 #include "ProjectLight/Renderer/Shader.h"
@@ -43,6 +48,13 @@ namespace ProjectLight
         void HandleFocusShortcut();
         void DuplicateEntity(Entity source);
         void HandleViewportSelection();
+        void ReplaceActiveScene(std::unique_ptr<Scene> replacement);
+
+        struct SceneFileDialogState
+        {
+            std::string Input;
+            std::string Error;
+        };
 
         Engine& m_Engine;
         ProjectPaths m_ProjectPaths;
@@ -52,12 +64,14 @@ namespace ProjectLight
         Entity m_SelectedEntity;
         EntityPickMap m_EntityPickMap;
         EditHistory m_EditHistory;
+        bool m_SceneDirty = false;
 
         InspectorPanel m_Inspector;
         ViewportPanel m_Viewport;
         PerformancePanel m_PerformancePanel;
         HierarchyPanel m_Hierarchy;
         ContentBrowserPanel m_ContentBrowser;
+        EditorFileActions m_FileActions;
 
         Timestep m_LastTimestep;
         EditorCamera m_EditorCamera;

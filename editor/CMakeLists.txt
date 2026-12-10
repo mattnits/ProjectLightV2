@@ -1,5 +1,6 @@
 add_executable(ProjectLightEditor
     src/main.cpp
+    src/Assets/AssetFileOperations.cpp
     src/EditorApplication.cpp
     src/Camera/EditorCamera.cpp
     src/Camera/EditorCameraPersistence.cpp
@@ -14,7 +15,8 @@ add_executable(ProjectLightEditor
     src/Picking/ViewportCoords.cpp
     src/History/EntityTarget.cpp
     src/Panels/ContentBrowserPanel.cpp
-    src/Assets/AssetFileOperations.cpp
+    src/UI/EditorMenuBar.cpp
+    src/UI/EditorMenuActions/EditorFileActions.cpp
 )
 
 target_include_directories(ProjectLightEditor

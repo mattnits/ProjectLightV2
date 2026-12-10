@@ -1,3 +1,4 @@
+#include <cstddef>
 #include <gtest/gtest.h>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -113,5 +114,38 @@ namespace ProjectLight
         EXPECT_FALSE(scene.IsValid(parent));
         EXPECT_FALSE(scene.IsValid(child));
         EXPECT_FALSE(selected.IsValid());
+    }
+
+    TEST_F(HierarchyPanelTests, CreatingEntityReportsSceneChange) {
+        Scene scene;
+        Entity selected;
+
+        EXPECT_FALSE(DrawFrame(scene, selected, {0.0F, 0.0F}, false));
+        const ImGuiWindow* hierarchy = ImGui::FindWindowByName("Hierarchy");
+        ASSERT_NE(hierarchy, nullptr);
+        const ImVec2 background{hierarchy->InnerRect.Min.x + 20.0F,
+                                (hierarchy->InnerRect.Min.y + hierarchy->InnerRect.Max.y) * 0.5F};
+
+        EXPECT_FALSE(DrawFrame(scene, selected, background, false));
+        EXPECT_FALSE(DrawFrame(scene, selected, background, false, true));
+        EXPECT_FALSE(DrawFrame(scene, selected, background, false));
+
+        const ImGuiContext* context = ImGui::GetCurrentContext();
+        ASSERT_FALSE(context->OpenPopupStack.empty());
+        const ImGuiWindow* popup = context->OpenPopupStack.back().Window;
+        ASSERT_NE(popup, nullptr);
+        const ImVec2 createItem{popup->DC.CursorStartPos.x + 40.0F,
+                                popup->DC.CursorStartPos.y + ImGui::GetTextLineHeight() * 0.5F};
+
+        EXPECT_FALSE(DrawFrame(scene, selected, createItem, false));
+        EXPECT_FALSE(DrawFrame(scene, selected, createItem, true));
+        EXPECT_TRUE(DrawFrame(scene, selected, createItem, false));
+
+        std::size_t rootCount = 0;
+        scene.ForEachRootEntity([&](Entity entity) {
+            EXPECT_EQ(scene.GetEntityName(entity), "Entity");
+            ++rootCount;
+        });
+        EXPECT_EQ(rootCount, 1U);
     }
 }

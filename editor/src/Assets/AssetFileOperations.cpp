@@ -1,5 +1,8 @@
 #include "ProjectLight/Editor/Assets/AssetFileOperations.h"
 
+#include <filesystem>
+#include <system_error>
+
 #include "ProjectLight/Assets/ProjectPath.h"
 
 namespace ProjectLight
@@ -160,6 +163,53 @@ namespace ProjectLight
 
             fs::remove_all(target, error);
             return error;
+        } catch (const fs::filesystem_error& error) {
+            return error.code();
+        }
+    }
+
+    std::error_code DuplicateSceneFile(const ProjectPaths& paths,
+                                       const std::filesystem::path& sourceRelativePath,
+                                       const std::filesystem::path& duplicateFileName) {
+        namespace fs = std::filesystem;
+        if (sourceRelativePath.empty() || sourceRelativePath.has_root_path() ||
+            sourceRelativePath.filename().empty() || sourceRelativePath.extension() != ".plscene" ||
+            duplicateFileName.empty() || duplicateFileName == "." || duplicateFileName == ".." ||
+            duplicateFileName.has_root_path() || duplicateFileName.has_parent_path() ||
+            duplicateFileName.extension() != ".plscene") {
+            return std::make_error_code(std::errc::invalid_argument);
+        }
+
+        try {
+            const auto source = paths.ResolveAssetPath(sourceRelativePath);
+            const auto folder = paths.ResolveAssetPath(sourceRelativePath.parent_path());
+            if (!source || !folder) {
+                return std::make_error_code(std::errc::permission_denied);
+            }
+
+            std::error_code error;
+            const auto sourceStatus =
+                fs::symlink_status(paths.GetAssetRoot() / sourceRelativePath, error);
+            if (error) {
+                return error;
+            }
+            if (fs::is_symlink(sourceStatus)) {
+                return std::make_error_code(std::errc::operation_not_supported);
+            }
+            if (!fs::is_regular_file(sourceStatus)) {
+                return std::make_error_code(std::errc::invalid_argument);
+            }
+
+            const fs::path destination = *folder / duplicateFileName;
+            const bool copied = fs::copy_file(*source, destination, fs::copy_options::none, error);
+            if (error) {
+                return error;
+            }
+            if (!copied) {
+                return std::make_error_code(std::errc::file_exists);
+            }
+
+            return {};
         } catch (const fs::filesystem_error& error) {
             return error.code();
         }

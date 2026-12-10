@@ -58,6 +58,55 @@ namespace ProjectLight
         EXPECT_FALSE(history.Redo(scene));
     }
 
+    TEST(EditHistoryTests, ChangeRevisionAdvancesOnlyForSuccessfulChanges) {
+        Scene scene;
+        Scene foreignScene;
+        EditHistory history;
+        const Entity entity = scene.CreateEntity();
+        const TransformComponent unchanged = scene.GetEntityTransform(entity);
+
+        EXPECT_EQ(history.GetChangeRevision(), 0U);
+        history.RecordAppliedEdit({MakeTarget(scene, entity), unchanged, unchanged});
+        EXPECT_EQ(history.GetChangeRevision(), 0U);
+
+        ApplyTranslation(scene, history, entity, 1.0F);
+        EXPECT_EQ(history.GetChangeRevision(), 1U);
+        EXPECT_FALSE(history.Undo(foreignScene));
+        EXPECT_EQ(history.GetChangeRevision(), 1U);
+
+        history.Clear();
+        EXPECT_EQ(history.GetChangeRevision(), 1U);
+        EXPECT_FALSE(history.Undo(scene));
+        EXPECT_EQ(history.GetChangeRevision(), 1U);
+
+        ApplyTranslation(scene, history, entity, 2.0F);
+        EXPECT_EQ(history.GetChangeRevision(), 2U);
+        ASSERT_TRUE(history.Undo(scene));
+        EXPECT_EQ(history.GetChangeRevision(), 3U);
+        ASSERT_TRUE(history.Redo(scene));
+        EXPECT_EQ(history.GetChangeRevision(), 4U);
+        EXPECT_FALSE(history.Redo(scene));
+        EXPECT_EQ(history.GetChangeRevision(), 4U);
+    }
+
+    TEST(EditHistoryTests, ChangeRevisionWaitsForTransactionCommit) {
+        Scene scene;
+        EditHistory history;
+        const Entity entity = scene.CreateEntity();
+
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityTransform(entity)));
+        scene.GetEntityTransform(entity).Translation.x = 3.0F;
+        EXPECT_EQ(history.GetChangeRevision(), 0U);
+        ASSERT_TRUE(history.CommitEdit(scene));
+        EXPECT_EQ(history.GetChangeRevision(), 1U);
+
+        ASSERT_TRUE(history.BeginEdit(scene, entity, scene.GetEntityTransform(entity)));
+        scene.GetEntityTransform(entity).Translation.x = 5.0F;
+        ASSERT_TRUE(history.CancelEdit(scene));
+        EXPECT_EQ(history.GetChangeRevision(), 1U);
+        EXPECT_FLOAT_EQ(scene.GetEntityTransform(entity).Translation.x, 3.0F);
+    }
+
     TEST(EditHistoryTests, UndoAndRedoRestoreAllTransformFields) {
         Scene scene;
         EditHistory history;

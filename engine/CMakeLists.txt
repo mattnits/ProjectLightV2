@@ -24,6 +24,7 @@ add_library(ProjectLightEngine STATIC
     src/Window/Window.cpp
     src/Assets/AssetMetadata.cpp
     src/Assets/AssetRegistry.cpp
+    src/Scene/SceneSerializer.cpp
 )
 
 target_include_directories(ProjectLightEngine
@@ -53,4 +54,5 @@ target_link_libraries(ProjectLightEngine
     PRIVATE
         glfw
         glad
+        nlohmann_json::nlohmann_json
 )

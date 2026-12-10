@@ -6,7 +6,11 @@
 #include <system_error>
 
 #include "ProjectLight/Assets/ProjectPath.h"
+#include "ProjectLight/Core/UUID.h"
 #include "ProjectLight/Editor/Assets/AssetFileOperations.h"
+#include "ProjectLight/Scene/Components/MeshRendererComponent.h"
+#include "ProjectLight/Scene/Scene.h"
+#include "ProjectLight/Scene/SceneSerializer.h"
 
 namespace ProjectLight
 {
@@ -367,5 +371,101 @@ namespace ProjectLight
         EXPECT_EQ(DeleteAssetEntry(paths, "link.txt"), std::errc::operation_not_supported);
         EXPECT_TRUE(fs::is_regular_file(m_AssetRoot / "target.txt"));
         EXPECT_TRUE(fs::is_symlink(m_AssetRoot / "link.txt"));
+    }
+
+    TEST_F(AssetFileOperationsTests, DuplicatedSceneLoadsIndependentlyWithSameReferences) {
+        ASSERT_TRUE(fs::create_directory(m_AssetRoot / "Scenes"));
+        const fs::path sourcePath = m_AssetRoot / "Scenes" / "Level.plscene";
+        const fs::path copyPath = m_AssetRoot / "Scenes" / "Level Copy.plscene";
+        Scene scene;
+        const Entity entity = scene.CreateEntityWithUUID(UUID{42}, "Mesh Entity");
+        auto& renderer = scene.AddComponent<MeshRendererComponent>(entity);
+        renderer.MeshAsset = AssetHandle{99};
+        std::string error;
+        ASSERT_TRUE(SceneSerializer::Save(scene, sourcePath, error)) << error;
+
+        const ProjectPaths paths{m_ProjectRoot, "Assets"};
+        ASSERT_FALSE(
+            DuplicateSceneFile(paths, fs::path{"Scenes"} / "Level.plscene", "Level Copy.plscene"));
+        ASSERT_TRUE(fs::is_regular_file(sourcePath));
+        ASSERT_TRUE(fs::is_regular_file(copyPath));
+
+        auto original = SceneSerializer::Load(sourcePath, error);
+        ASSERT_NE(original, nullptr) << error;
+        auto copy = SceneSerializer::Load(copyPath, error);
+        ASSERT_NE(copy, nullptr) << error;
+
+        const Entity originalEntity = original->FindEntityByUUID(UUID{42});
+        const Entity copiedEntity = copy->FindEntityByUUID(UUID{42});
+        ASSERT_TRUE(original->IsValid(originalEntity));
+        ASSERT_TRUE(copy->IsValid(copiedEntity));
+        EXPECT_EQ(copy->GetEntityName(copiedEntity), "Mesh Entity");
+        EXPECT_EQ(copy->GetComponent<MeshRendererComponent>(copiedEntity).MeshAsset.GetValue(),
+                  99U);
+
+        ASSERT_TRUE(original->DestroyEntity(originalEntity));
+        EXPECT_FALSE(original->FindEntityByUUID(UUID{42}).IsValid());
+        EXPECT_TRUE(copy->FindEntityByUUID(UUID{42}).IsValid());
+    }
+
+    TEST_F(AssetFileOperationsTests, DuplicateSceneDoesNotOverwriteExistingFile) {
+        std::ofstream source{m_AssetRoot / "Level.plscene"};
+        ASSERT_TRUE(source.is_open());
+        source << "source";
+        source.close();
+        std::ofstream destination{m_AssetRoot / "Level Copy.plscene"};
+        ASSERT_TRUE(destination.is_open());
+        destination << "existing";
+        destination.close();
+
+        const ProjectPaths paths{m_ProjectRoot, "Assets"};
+        EXPECT_EQ(DuplicateSceneFile(paths, "Level.plscene", "Level Copy.plscene"),
+                  std::errc::file_exists);
+
+        std::ifstream unchanged{m_AssetRoot / "Level Copy.plscene"};
+        ASSERT_TRUE(unchanged.is_open());
+        std::string contents;
+        unchanged >> contents;
+        EXPECT_EQ(contents, "existing");
+    }
+
+    TEST_F(AssetFileOperationsTests, DuplicateSceneRejectsInvalidOrEscapingPaths) {
+        ASSERT_TRUE(fs::create_directory(m_ProjectRoot / "Outside"));
+        std::ofstream source{m_AssetRoot / "Level.plscene"};
+        ASSERT_TRUE(source.is_open());
+        source << "source";
+        source.close();
+        const ProjectPaths paths{m_ProjectRoot, "Assets"};
+
+        EXPECT_EQ(DuplicateSceneFile(paths, "Level.txt", "Copy.plscene"),
+                  std::errc::invalid_argument);
+        EXPECT_EQ(DuplicateSceneFile(paths, "Level.plscene", "Copy.txt"),
+                  std::errc::invalid_argument);
+        EXPECT_EQ(DuplicateSceneFile(paths, "Level.plscene", "../Outside/Copy.plscene"),
+                  std::errc::invalid_argument);
+        EXPECT_EQ(DuplicateSceneFile(paths, "../Outside/Level.plscene", "Copy.plscene"),
+                  std::errc::permission_denied);
+        EXPECT_EQ(DuplicateSceneFile(paths, "Missing.plscene", "Copy.plscene"),
+                  std::errc::no_such_file_or_directory);
+        EXPECT_FALSE(fs::exists(m_AssetRoot / "Copy.plscene"));
+        EXPECT_FALSE(fs::exists(m_ProjectRoot / "Outside" / "Copy.plscene"));
+    }
+
+    TEST_F(AssetFileOperationsTests, DuplicateSceneRejectsSymlinkSource) {
+        std::ofstream source{m_AssetRoot / "Level.plscene"};
+        ASSERT_TRUE(source.is_open());
+        source.close();
+
+        std::error_code error;
+        fs::create_symlink(m_AssetRoot / "Level.plscene", m_AssetRoot / "Link.plscene", error);
+        if (error) {
+            GTEST_SKIP() << "File symlink unavailable: " << error.message();
+        }
+
+        const ProjectPaths paths{m_ProjectRoot, "Assets"};
+        EXPECT_EQ(DuplicateSceneFile(paths, "Link.plscene", "Copy.plscene"),
+                  std::errc::operation_not_supported);
+        EXPECT_TRUE(fs::is_regular_file(m_AssetRoot / "Level.plscene"));
+        EXPECT_FALSE(fs::exists(m_AssetRoot / "Copy.plscene"));
     }
 }
