@@ -13,6 +13,7 @@
 #include <memory>
 #include <stdexcept>
 
+#include "ProjectLight/Assets/AssetHandle.h"
 #include "ProjectLight/Assets/DefaultMeshAssets.h"
 #include "ProjectLight/Core/Log.h"
 #include "ProjectLight/Editor/Picking/EntityPickMap.h"
@@ -97,6 +98,34 @@ namespace ProjectLight
             GLFWwindow* m_Window{};
             bool m_GLLoaded{};
         };
+    }
+
+    TEST_F(FramebufferTests, BuiltInMeshHandlesShareCachedResourcesAndRejectUnknownHandles) {
+        const Renderer renderer;
+        constexpr std::array<AssetHandle, 4> handles{
+            DefaultMeshAssets::Cube,
+            DefaultMeshAssets::Plane,
+            DefaultMeshAssets::Cone,
+            DefaultMeshAssets::Sphere,
+        };
+        std::array<const Mesh*, handles.size()> meshes{};
+
+        for (std::size_t index = 0; index < handles.size(); ++index) {
+            meshes[index] = renderer.ResolveMesh(handles[index]);
+            ASSERT_NE(meshes[index], nullptr);
+            EXPECT_EQ(renderer.ResolveMesh(handles[index]), meshes[index]);
+            EXPECT_GT(meshes[index]->GetVertexArray().GetIndexCount(), 0U);
+
+            for (std::size_t previous = 0; previous < index; ++previous) {
+                EXPECT_NE(meshes[index], meshes[previous]);
+            }
+        }
+
+        EXPECT_FLOAT_EQ(meshes[0]->GetBounds().Maximum.y, 0.5F);
+        EXPECT_FLOAT_EQ(meshes[1]->GetBounds().Minimum.y, 0.0F);
+        EXPECT_FLOAT_EQ(meshes[1]->GetBounds().Maximum.y, 0.0F);
+        EXPECT_EQ(renderer.ResolveMesh(AssetHandle{}), nullptr);
+        EXPECT_EQ(renderer.ResolveMesh(AssetHandle{0xFFFF'FFFF'FFFF'0005ULL}), nullptr);
     }
 
     TEST_F(FramebufferTests, PickingDisabledRejectsEnableAndRead) {
