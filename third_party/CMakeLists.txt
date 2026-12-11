@@ -24,3 +24,9 @@ set(SPDLOG_INSTALL OFF CACHE BOOL "" FORCE)
 
 add_subdirectory(spdlog)
 target_link_libraries(imgui PUBLIC glfw)
+
+add_library(imguizmo STATIC 
+    imguizmo/src/ImGuizmo.cpp
+)
+target_include_directories(imguizmo PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/imguizmo/src)
+target_link_libraries(imguizmo PUBLIC imgui)

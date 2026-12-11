@@ -18,6 +18,9 @@
 namespace ProjectLight
 {
     void InspectorPanel::OnImGuiRender(Scene& scene, Entity entity, EditHistory& history) {
+        if (!history.HasActiveEdit()) {
+            m_ActiveControl.clear();
+        }
         if (ImGui::Begin("Inspector")) {
             ImGui::BeginDisabled(!history.CanUndo());
 
@@ -91,7 +94,7 @@ namespace ProjectLight
 
         ImGui::End();
 
-        if (history.HasActiveEdit() && !ImGui::IsAnyItemActive()) {
+        if (!m_ActiveControl.empty() && history.HasActiveEdit() && !ImGui::IsAnyItemActive()) {
             if (history.CommitEdit(scene)) {
                 m_ActiveControl.clear();
             } else {

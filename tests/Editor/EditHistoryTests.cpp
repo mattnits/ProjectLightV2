@@ -1,3 +1,5 @@
+#include <glm/gtc/quaternion.hpp>
+#include <glm/trigonometric.hpp>
 #include <gtest/gtest.h>
 #include <string>
 
@@ -382,6 +384,56 @@ namespace ProjectLight
         ASSERT_TRUE(history.Redo(scene));
         ExpectTransform(scene.GetEntityTransform(entity), after);
         EXPECT_FALSE(history.CanRedo());
+    }
+
+    TEST(EditHistoryTests, GizmoSceneOperationsUnderParentCommitAsOneUndoableEdit) {
+        Scene scene;
+        EditHistory history;
+        const Entity parent = scene.CreateEntity();
+        const Entity child = scene.CreateEntity();
+        TransformComponent& parentTransform = scene.GetEntityTransform(parent);
+        parentTransform.Translation = {10.0F, 0.0F, 0.0F};
+        parentTransform.Rotation = {0.0F, 0.0F, 90.0F};
+        parentTransform.Scale = {2.0F, 2.0F, 2.0F};
+        ASSERT_TRUE(scene.SetParent(child, parent));
+
+        const TransformComponent before = scene.GetEntityTransform(child);
+        ASSERT_TRUE(history.BeginEdit(scene, child, before));
+        ASSERT_TRUE(scene.SetWorldTranslation(child, {10.0F, 4.0F, 0.0F}));
+        ASSERT_TRUE(scene.ApplyWorldRotationDelta(
+            child, glm::angleAxis(glm::radians(90.0F), glm::vec3{0.0F, 0.0F, 1.0F})));
+        ASSERT_TRUE(scene.ApplyLocalScaleRatio(child, {2.0F, 0.5F, 1.5F}));
+
+        const TransformComponent after = scene.GetEntityTransform(child);
+        EXPECT_NEAR(after.Translation.x, 2.0F, 0.0001F);
+        EXPECT_NEAR(after.Translation.y, 0.0F, 0.0001F);
+        EXPECT_NEAR(after.Rotation.z, 90.0F, 0.0001F);
+        EXPECT_EQ(after.Scale, (glm::vec3{2.0F, 0.5F, 1.5F}));
+        ASSERT_TRUE(history.CommitEdit(scene));
+
+        ASSERT_TRUE(history.Undo(scene));
+        ExpectTransform(scene.GetEntityTransform(child), before);
+        EXPECT_FALSE(history.CanUndo());
+        ASSERT_TRUE(history.Redo(scene));
+        ExpectTransform(scene.GetEntityTransform(child), after);
+        EXPECT_FALSE(history.CanRedo());
+    }
+
+    TEST(EditHistoryTests, RejectedGizmoSceneOperationDoesNotCreateUndoEntry) {
+        Scene scene;
+        EditHistory history;
+        const Entity parent = scene.CreateEntity();
+        const Entity child = scene.CreateEntity();
+        scene.GetEntityTransform(parent).Scale = {0.0F, 1.0F, 1.0F};
+        ASSERT_TRUE(scene.SetParent(child, parent));
+
+        const TransformComponent before = scene.GetEntityTransform(child);
+        ASSERT_TRUE(history.BeginEdit(scene, child, before));
+        EXPECT_FALSE(scene.SetWorldTranslation(child, {1.0F, 2.0F, 3.0F}));
+        ASSERT_TRUE(history.CommitEdit(scene));
+
+        ExpectTransform(scene.GetEntityTransform(child), before);
+        EXPECT_FALSE(history.CanUndo());
     }
 
     TEST(EditHistoryTests, ActiveEditBlocksUndoAndRedoWithoutMovingHistory) {

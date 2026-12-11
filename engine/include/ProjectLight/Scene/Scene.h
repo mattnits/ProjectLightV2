@@ -2,7 +2,9 @@
 
 #include <cstddef>
 #include <entt/entity/registry.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -49,6 +51,13 @@ namespace ProjectLight
         [[nodiscard]] Entity GetChild(const Entity& entity, std::size_t index);
         [[nodiscard]] glm::mat4 GetLocalTransformMatrix(const Entity& entity) const;
         [[nodiscard]] glm::mat4 GetWorldTransformMatrix(const Entity& entity) const;
+
+        [[nodiscard]] bool SetWorldTranslation(const Entity& entity,
+                                               const glm::vec3& worldTranslation);
+        [[nodiscard]] bool CanApplyWorldRotationDelta(const Entity& entity) const;
+        [[nodiscard]] bool ApplyWorldRotationDelta(const Entity& entity,
+                                                   const glm::quat& worldDelta);
+        [[nodiscard]] bool ApplyLocalScaleRatio(const Entity& entity, const glm::vec3& ratio);
 
         void SetEntityName(const Entity& entity, std::string name);
 

@@ -5,7 +5,11 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <glm/mat3x3.hpp>
 #include <glm/mat4x4.hpp>
+#include <glm/matrix.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 #include <imgui.h>
@@ -18,6 +22,7 @@
 #include <system_error>
 #include <utility>
 
+#include "ImGuizmo.h"
 #include "ProjectLight/Core/Engine.h"
 #include "ProjectLight/Core/Log.h"
 #include "ProjectLight/Editor/Camera/EditorCameraPersistence.h"
@@ -48,6 +53,14 @@ namespace ProjectLight
             std::filesystem::path{PROJECTLIGHT_EDITOR_SHADER_DIR} / "Mesh.frag";
 
         const glm::vec3 SelectionColor{1.0F, 0.6F, 0.1F};
+
+        const float ImGuizmoSize = 0.25F;
+        const float ImGuizmoLineTickness = 5.0F;
+        const float ImGuizmoHatchedLineThickness =
+            0.0F; // I dont want the hatching for negative axis
+        const float DefaultSnapTranslation = 1.0F;
+        const float DefaultSnapRotation = 15.0F;
+        const float DefaultSnapScale = 0.1F;
     }
 
     EditorApplication::EditorApplication(Engine& engine, ProjectPaths projectPaths)
@@ -61,7 +74,7 @@ namespace ProjectLight
             m_SelectedEntity, MeshRendererComponent{
                                   .MeshResource = &m_CubeMesh,
                               }));
-        m_ActiveScene->CreateEntity("No Mesh Entity");
+        static_cast<void>(m_ActiveScene->CreateEntity("No Mesh Entity"));
     }
 
     void EditorApplication::OnStart() {
@@ -89,55 +102,13 @@ namespace ProjectLight
 
     void EditorApplication::OnUpdate(Timestep timestep) {
         m_LastTimestep = timestep;
-        const glm::ivec2 viewportSize = m_Viewport.GetContentSize();
-
-        if (!m_EditorCamera.SetViewportSize(viewportSize.x, viewportSize.y)) {
-            Log::Warn("Editor camera rejected viewport size {}x{}", viewportSize.x, viewportSize.y);
-        }
-
-        const Input& input = m_Engine.GetInput();
-        Window& window = m_Engine.GetWindow();
-
-        const bool isViewportHovered = m_Viewport.IsHovered();
-        const bool isAltDown =
-            input.IsKeyDown(KeyCode::LeftAlt) || input.IsKeyDown(KeyCode::RightAlt);
-
-        const bool isOrbiting =
-            isViewportHovered && isAltDown && input.IsMouseButtonDown(MouseButton::Left);
-
-        if (isViewportHovered && input.WasMouseButtonPressed(MouseButton::Right)) {
-            window.SetCursorMode(CursorMode::Captured);
-        }
-
-        if (window.GetCursorMode() == CursorMode::Captured &&
-            input.WasMouseButtonReleased(MouseButton::Right)) {
-            window.SetCursorMode(CursorMode::Normal);
-        }
-
-        // Navigation priority: captured fly mode, then orbit, then pan
-        // Mouse wheel may combine with orbit or pan
-        if (window.GetCursorMode() == CursorMode::Captured) {
-            UpdateCapturedCameraControls(timestep, input);
-        } else if (isOrbiting) {
-            m_EditorCamera.Orbit(input.GetMouseDelta());
-        } else if (isViewportHovered && input.IsMouseButtonDown(MouseButton::Middle)) {
-            m_EditorCamera.Pan(input.GetMouseDelta());
-        }
-
-        const double scrollDelta = input.GetScrollDelta().y;
-        if (window.GetCursorMode() != CursorMode::Captured && isViewportHovered &&
-            scrollDelta != 0.0) {
-            const glm::vec2 mousePosition =
-                m_Viewport.GetNormalizedMousePosition().value_or(glm::vec2{0.5F, 0.5F});
-            const Ray mouseRay = m_EditorCamera.GetCamera().CreateViewportRay(mousePosition);
-            m_EditorCamera.Dolly(scrollDelta, mouseRay.Direction);
-        }
     }
 
     void EditorApplication::OnRender() {
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
+        ImGuizmo::BeginFrame();
 
         const EditorMenuAction menuAction = DrawEditorMenuBar(m_SceneDirty);
         SetDefaultContainerDocks();
@@ -159,7 +130,6 @@ namespace ProjectLight
             m_EditHistory.Clear();
             m_SceneDirty = true;
         }
-
         if (m_ActiveScene->IsValid(entityToDuplicate)) {
             DuplicateEntity(entityToDuplicate);
         }
@@ -172,6 +142,9 @@ namespace ProjectLight
             }
         }
 
+        if (!m_EditHistory.HasActiveEdit()) {
+            m_GizmoEditActive = false;
+        }
         m_Inspector.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, m_EditHistory);
         m_ContentBrowser.OnImGuiRender();
 
@@ -180,7 +153,11 @@ namespace ProjectLight
             m_SelectedEntity = {};
         }
         m_Viewport.OnImGuiRender(m_EditorCamera.GetCamera().GetOrientation());
+        HandleViewportCameraInput(m_LastTimestep);
+
         HandleFocusShortcut();
+        HandleGizmoShortcuts();
+        HandleTransformGizmo();
 
         m_Viewport.BeginRender();
 
@@ -409,6 +386,26 @@ namespace ProjectLight
         }
     }
 
+    void EditorApplication::HandleGizmoShortcuts() {
+        const bool translateRequested = ImGui::Shortcut(ImGuiKey_W, ImGuiInputFlags_RouteGlobal);
+        const bool rotateRequested = ImGui::Shortcut(ImGuiKey_E, ImGuiInputFlags_RouteGlobal);
+        const bool scaleRequested = ImGui::Shortcut(ImGuiKey_R, ImGuiInputFlags_RouteGlobal);
+
+        if (!m_Viewport.IsFocused() ||
+            m_Engine.GetWindow().GetCursorMode() == CursorMode::Captured ||
+            ImGui::GetIO().WantTextInput || ImGui::IsAnyItemActive() || ImGuizmo::IsUsingAny()) {
+            return;
+        }
+
+        if (translateRequested) {
+            m_Viewport.SetGizmoOperation(GizmoOperation::Translate);
+        } else if (rotateRequested) {
+            m_Viewport.SetGizmoOperation(GizmoOperation::Rotate);
+        } else if (scaleRequested) {
+            m_Viewport.SetGizmoOperation(GizmoOperation::Scale);
+        }
+    }
+
     void EditorApplication::DuplicateEntity(Entity source) {
         if (!m_ActiveScene->IsValid(source)) {
             return;
@@ -424,6 +421,14 @@ namespace ProjectLight
 
     void EditorApplication::HandleViewportSelection() {
         if (!m_Viewport.IsHovered() || !ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            return;
+        }
+        const bool hasInteractiveGizmo =
+            m_ActiveScene->IsValid(m_SelectedEntity) &&
+            (m_Viewport.GetGizmoOperation() != GizmoOperation::Rotate ||
+             m_ActiveScene->CanApplyWorldRotationDelta(m_SelectedEntity));
+
+        if (hasInteractiveGizmo && ImGuizmo::IsOver()) {
             return;
         }
         if (ImGui::GetIO().KeyAlt || ImGui::IsMouseDown(ImGuiMouseButton_Right) ||
@@ -458,12 +463,180 @@ namespace ProjectLight
         m_SelectedEntity = pickedEntity;
     }
 
+    void EditorApplication::HandleTransformGizmo() {
+        const auto region = m_Viewport.GetImageRegion();
+        if (!region || !m_ActiveScene->IsValid(m_SelectedEntity)) {
+            ImGuizmo::Enable(false);
+        }
+        if (region && m_ActiveScene->IsValid(m_SelectedEntity)) {
+            const Camera& camera = m_EditorCamera.GetCamera();
+            const glm::mat4 view = camera.GetViewMatrix();
+            const glm::mat4 projection = camera.GetProjectionMatrix();
+            glm::mat4 world = m_ActiveScene->GetWorldTransformMatrix(m_SelectedEntity);
+
+            ImGuizmo::SetDrawlist(region->DrawList);
+            ImGuizmo::SetRect(region->Position.x, region->Position.y, region->Size.x,
+                              region->Size.y);
+
+            ImGuizmo::SetGizmoSizeClipSpace(ImGuizmoSize);
+            ImGuizmo::GetStyle().TranslationLineThickness = ImGuizmoLineTickness;
+            ImGuizmo::GetStyle().HatchedAxisLineThickness = ImGuizmoHatchedLineThickness;
+
+            const GizmoOperation gizmoOperation = m_Viewport.GetGizmoOperation();
+            ImGuizmo::OPERATION operation = ImGuizmo::TRANSLATE;
+            switch (gizmoOperation) {
+            case GizmoOperation::Translate:
+                break;
+            case GizmoOperation::Rotate:
+                operation = ImGuizmo::ROTATE;
+                break;
+            case GizmoOperation::Scale:
+                operation = ImGuizmo::SCALE;
+                break;
+            }
+            const ImGuizmo::MODE mode = gizmoOperation == GizmoOperation::Scale ||
+                                                m_Viewport.GetGizmoSpace() == GizmoSpace::Local
+                                            ? ImGuizmo::LOCAL
+                                            : ImGuizmo::WORLD;
+
+            const bool rotationSupported =
+                gizmoOperation != GizmoOperation::Rotate ||
+                m_ActiveScene->CanApplyWorldRotationDelta(m_SelectedEntity);
+            const Input& input = m_Engine.GetInput();
+            const bool altDown =
+                input.IsKeyDown(KeyCode::LeftAlt) || input.IsKeyDown(KeyCode::RightAlt);
+            const bool cameraNavigating =
+                m_Engine.GetWindow().GetCursorMode() == CursorMode::Captured ||
+                (altDown && input.IsMouseButtonDown(MouseButton::Left)) ||
+                input.IsMouseButtonDown(MouseButton::Middle);
+
+            const bool historyAvailable = !m_EditHistory.HasActiveEdit() || m_GizmoEditActive;
+            ImGuizmo::Enable(rotationSupported && historyAvailable &&
+                             (!cameraNavigating || ImGuizmo::IsUsingAny()));
+
+            const float worldDeterminant = glm::determinant(glm::mat3{world});
+            const bool canManipulate =
+                gizmoOperation != GizmoOperation::Scale ||
+                (std::isfinite(worldDeterminant) && std::abs(worldDeterminant) > 1.0e-12F);
+
+            if (!canManipulate) {
+                ImGuizmo::Enable(false);
+            } else {
+                glm::mat4 deltaMatrix{1.0F};
+                glm::vec3 snap{DefaultSnapTranslation};
+                if (gizmoOperation == GizmoOperation::Rotate) {
+                    snap.x = DefaultSnapRotation;
+                } else if (gizmoOperation == GizmoOperation::Scale) {
+                    snap.x = DefaultSnapScale;
+                }
+                const float* snapValues = ImGui::GetIO().KeyCtrl ? glm::value_ptr(snap) : nullptr;
+                const bool changed = ImGuizmo::Manipulate(
+                    glm::value_ptr(view), glm::value_ptr(projection), operation, mode,
+                    glm::value_ptr(world), glm::value_ptr(deltaMatrix), snapValues);
+
+                if (!rotationSupported) {
+                    region->DrawList->AddText(
+                        ImVec2{region->Position.x + 12.0F, region->Position.y + 12.0F},
+                        ImGui::GetColorU32(ImGuiCol_Text),
+                        "Rotation unavailable: parent scale must be positive and uniform");
+                }
+
+                if (changed) {
+                    if (!m_GizmoEditActive) {
+                        const TransformComponent before =
+                            m_ActiveScene->GetEntityTransform(m_SelectedEntity);
+                        if (!m_EditHistory.BeginEdit(*m_ActiveScene, m_SelectedEntity, before)) {
+                            Log::Warn("Could not begin gizmo edit");
+                            return;
+                        }
+                        m_GizmoEditActive = true;
+                    }
+                    if (gizmoOperation == GizmoOperation::Translate) {
+                        if (!m_ActiveScene->SetWorldTranslation(m_SelectedEntity,
+                                                                glm::vec3{world[3]})) {
+                            Log::Warn("Could not apply gizmo translation");
+                        }
+                    } else if (gizmoOperation == GizmoOperation::Rotate) {
+                        const glm::quat worldRotationDelta = glm::quat_cast(glm::mat3{deltaMatrix});
+                        if (!m_ActiveScene->ApplyWorldRotationDelta(m_SelectedEntity,
+                                                                    worldRotationDelta)) {
+                            Log::Warn("Could not apply gizmo rotation");
+                        }
+                    } else if (gizmoOperation == GizmoOperation::Scale) {
+                        const glm::vec3 ratio{deltaMatrix[0][0], deltaMatrix[1][1],
+                                              deltaMatrix[2][2]};
+                        if (!m_ActiveScene->ApplyLocalScaleRatio(m_SelectedEntity, ratio)) {
+                            Log::Warn("Could not apply gizmo scale");
+                        }
+                    }
+                }
+            }
+        }
+
+        if (m_GizmoEditActive && !ImGuizmo::IsUsingAny()) {
+            if (!m_EditHistory.CommitEdit(*m_ActiveScene)) {
+                Log::Warn("Could not commit gizmo edit");
+                m_EditHistory.Clear();
+            }
+            m_GizmoEditActive = false;
+        }
+    }
+
+    void EditorApplication::HandleViewportCameraInput(Timestep timestep) {
+        const glm::ivec2 viewportSize = m_Viewport.GetContentSize();
+
+        if (!m_EditorCamera.SetViewportSize(viewportSize.x, viewportSize.y)) {
+            Log::Warn("Editor camera rejected viewport size {}x{}", viewportSize.x, viewportSize.y);
+        }
+
+        const Input& input = m_Engine.GetInput();
+        Window& window = m_Engine.GetWindow();
+
+        const bool isViewportHovered = m_Viewport.IsHovered();
+        const bool isAltDown =
+            input.IsKeyDown(KeyCode::LeftAlt) || input.IsKeyDown(KeyCode::RightAlt);
+        const bool gizmoDragging = ImGuizmo::IsUsingAny();
+        const bool isOrbiting = !gizmoDragging && isViewportHovered && isAltDown &&
+                                input.IsMouseButtonDown(MouseButton::Left);
+
+        if (!gizmoDragging && isViewportHovered &&
+            input.WasMouseButtonPressed(MouseButton::Right)) {
+            window.SetCursorMode(CursorMode::Captured);
+        }
+
+        if (window.GetCursorMode() == CursorMode::Captured &&
+            input.WasMouseButtonReleased(MouseButton::Right)) {
+            window.SetCursorMode(CursorMode::Normal);
+        }
+
+        // Navigation priority: captured fly mode, then orbit, then pan
+        // Mouse wheel may combine with orbit or pan
+        if (window.GetCursorMode() == CursorMode::Captured) {
+            UpdateCapturedCameraControls(timestep, input);
+        } else if (isOrbiting) {
+            m_EditorCamera.Orbit(input.GetMouseDelta());
+        } else if (!gizmoDragging && isViewportHovered &&
+                   input.IsMouseButtonDown(MouseButton::Middle)) {
+            m_EditorCamera.Pan(input.GetMouseDelta());
+        }
+
+        const double scrollDelta = input.GetScrollDelta().y;
+        if (!gizmoDragging && window.GetCursorMode() != CursorMode::Captured && isViewportHovered &&
+            scrollDelta != 0.0) {
+            const glm::vec2 mousePosition =
+                m_Viewport.GetNormalizedMousePosition().value_or(glm::vec2{0.5F, 0.5F});
+            const Ray mouseRay = m_EditorCamera.GetCamera().CreateViewportRay(mousePosition);
+            m_EditorCamera.Dolly(scrollDelta, mouseRay.Direction);
+        }
+    }
+
     void EditorApplication::ReplaceActiveScene(std::unique_ptr<Scene> replacement) {
         if (!replacement) {
             return;
         }
 
         m_EditHistory.Clear();
+        m_GizmoEditActive = false;
         m_EntityPickMap.Clear();
         m_SelectedEntity = {};
         m_ActiveScene = std::move(replacement);

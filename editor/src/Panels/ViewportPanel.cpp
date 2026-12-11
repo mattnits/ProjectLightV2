@@ -25,8 +25,33 @@ namespace ProjectLight
         m_IsFocused = isVisible && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
         m_IsHovered = false;
         m_NormalizedMousePosition.reset();
+        m_ImageRegion.reset();
 
         if (isVisible) {
+            if (ImGui::RadioButton("Translate", m_GizmoOperation == GizmoOperation::Translate)) {
+                m_GizmoOperation = GizmoOperation::Translate;
+            }
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Rotate", m_GizmoOperation == GizmoOperation::Rotate)) {
+                m_GizmoOperation = GizmoOperation::Rotate;
+            }
+            ImGui::SameLine();
+            if (ImGui::RadioButton("Scale", m_GizmoOperation == GizmoOperation::Scale)) {
+                m_GizmoOperation = GizmoOperation::Scale;
+            }
+
+            if (m_GizmoOperation == GizmoOperation::Scale) {
+                ImGui::TextDisabled("Scale uses local axes");
+            } else {
+                if (ImGui::RadioButton("World", m_GizmoSpace == GizmoSpace::World)) {
+                    m_GizmoSpace = GizmoSpace::World;
+                }
+                ImGui::SameLine();
+                if (ImGui::RadioButton("Local", m_GizmoSpace == GizmoSpace::Local)) {
+                    m_GizmoSpace = GizmoSpace::Local;
+                }
+            }
+
             const ImVec2 availableSize = ImGui::GetContentRegionAvail();
             const ImVec2 framebufferScale = ImGui::GetWindowViewport()->FramebufferScale;
 
@@ -50,6 +75,12 @@ namespace ProjectLight
 
                 const ImVec2 imageMinimum = ImGui::GetItemRectMin();
                 const ImVec2 imageMaximum = ImGui::GetItemRectMax();
+
+                m_ImageRegion = ViewportImageRegion{
+                    .Position = {imageMinimum.x, imageMinimum.y},
+                    .Size = {imageMaximum.x - imageMinimum.x, imageMaximum.y - imageMinimum.y},
+                    .DrawList = ImGui::GetWindowDrawList(),
+                };
 
                 DrawCameraOrientationWidget(*ImGui::GetWindowDrawList(), imageMinimum, imageMaximum,
                                             cameraOrientation);
@@ -104,5 +135,21 @@ namespace ProjectLight
 
     std::uint32_t ViewportPanel::ReadPickingID(int x, int y) const {
         return m_Framebuffer.ReadPickingID(x, y);
+    }
+
+    std::optional<ViewportImageRegion> ViewportPanel::GetImageRegion() const {
+        return m_ImageRegion;
+    }
+
+    GizmoOperation ViewportPanel::GetGizmoOperation() const {
+        return m_GizmoOperation;
+    }
+
+    GizmoSpace ViewportPanel::GetGizmoSpace() const {
+        return m_GizmoSpace;
+    }
+
+    void ViewportPanel::SetGizmoOperation(GizmoOperation operation) {
+        m_GizmoOperation = operation;
     }
 }
