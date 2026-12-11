@@ -1,4 +1,4 @@
-#include "ProjectLight/Renderer/DebugLineRenderer.h"
+#include "ProjectLight/Renderer/LineRenderer.h"
 
 #include <array>
 #include <cstddef>
@@ -15,41 +15,41 @@ namespace ProjectLight
 {
     namespace
     {
-        struct DebugLineVertex
+        struct LineVertex
         {
             glm::vec3 Position;
             glm::vec3 Color;
         };
 
-        const std::array<DebugLineVertex, 2> InitialVertices{
-            DebugLineVertex{.Position = glm::vec3{0.0F}, .Color = glm::vec3{1.0F}},
-            DebugLineVertex{.Position = glm::vec3{0.0F}, .Color = glm::vec3{1.0F}},
+        const std::array<LineVertex, 2> InitialVertices{
+            LineVertex{.Position = glm::vec3{0.0F}, .Color = glm::vec3{1.0F}},
+            LineVertex{.Position = glm::vec3{0.0F}, .Color = glm::vec3{1.0F}},
         };
 
-        const std::filesystem::path DebugLineVertexShaderPath =
-            std::filesystem::path{PROJECTLIGHT_ENGINE_SHADER_DIR} / "DebugLine.vert";
+        const std::filesystem::path LineVertexShaderPath =
+            std::filesystem::path{PROJECTLIGHT_ENGINE_SHADER_DIR} / "LineSegment.vert";
 
-        const std::filesystem::path DebugLineFragmentShaderPath =
-            std::filesystem::path{PROJECTLIGHT_ENGINE_SHADER_DIR} / "DebugLine.frag";
+        const std::filesystem::path LineFragmentShaderPath =
+            std::filesystem::path{PROJECTLIGHT_ENGINE_SHADER_DIR} / "LineSegment.frag";
 
     }
 
-    DebugLineRenderer::DebugLineRenderer()
-        : m_Shader(Shader::FromFiles(DebugLineVertexShaderPath, DebugLineFragmentShaderPath)),
+    LineRenderer::LineRenderer()
+        : m_Shader(Shader::FromFiles(LineVertexShaderPath, LineFragmentShaderPath)),
           m_VertexBuffer(std::as_bytes(std::span{InitialVertices}), BufferUsage::Dynamic) {
         const VertexLayout layout{
-            .Stride = sizeof(DebugLineVertex),
+            .Stride = sizeof(LineVertex),
             .Attributes =
                 {
                     VertexAttribute{
                         .Location = 0,
                         .ComponentCount = 3,
-                        .Offset = offsetof(DebugLineVertex, Position),
+                        .Offset = offsetof(LineVertex, Position),
                     },
                     VertexAttribute{
                         .Location = 1,
                         .ComponentCount = 3,
-                        .Offset = offsetof(DebugLineVertex, Color),
+                        .Offset = offsetof(LineVertex, Color),
                     },
                 },
         };
@@ -57,12 +57,12 @@ namespace ProjectLight
         m_VertexArray.SetVertexBuffer(m_VertexBuffer, layout);
     }
 
-    void DebugLineRenderer::AddLine(const DebugLine& line) {
+    void LineRenderer::AddLine(const LineSegment& line) {
         m_PendingLines.push_back(line);
     }
 
-    void DebugLineRenderer::AddBoundingBox(const BoundingBox& bounds, const glm::mat4& worldMatrix,
-                                           const glm::vec3& color) {
+    void LineRenderer::AddBoundingBox(const BoundingBox& bounds, const glm::mat4& worldMatrix,
+                                      const glm::vec3& color) {
         const glm::vec3& minimum = bounds.Minimum;
         const glm::vec3& maximum = bounds.Maximum;
         std::array<glm::vec3, 8> corners{
@@ -93,15 +93,15 @@ namespace ProjectLight
         }
     }
 
-    void DebugLineRenderer::Flush(const Renderer& renderer, const glm::mat4& viewProjectionMatrix) {
+    void LineRenderer::Flush(const Renderer& renderer, const glm::mat4& viewProjectionMatrix) {
         if (m_PendingLines.empty()) {
             return;
         }
 
-        std::vector<DebugLineVertex> vertices;
+        std::vector<LineVertex> vertices;
         vertices.reserve(m_PendingLines.size() * 2);
 
-        for (const DebugLine& line : m_PendingLines) {
+        for (const LineSegment& line : m_PendingLines) {
             vertices.push_back({.Position = line.Start, .Color = line.Color});
             vertices.push_back({.Position = line.End, .Color = line.Color});
         }

@@ -16,12 +16,10 @@
 #include "ProjectLight/Editor/Panels/PerformancePanel.h"
 #include "ProjectLight/Editor/Panels/ViewportPanel.h"
 #include "ProjectLight/Editor/Picking/EntityPickMap.h"
+#include "ProjectLight/Editor/Renderer/EditorSceneRenderer.h"
 #include "ProjectLight/Editor/Renderer/GridRenderer.h"
 #include "ProjectLight/Editor/UI/EditorMenuActions/EditorFileActions.h"
 #include "ProjectLight/Editor/UI/EditorMenuBar.h"
-#include "ProjectLight/Renderer/DebugLineRenderer.h"
-#include "ProjectLight/Renderer/Mesh.h"
-#include "ProjectLight/Renderer/Shader.h"
 #include "ProjectLight/Scene/Scene.h"
 
 namespace ProjectLight
@@ -47,6 +45,7 @@ namespace ProjectLight
         void HandleHistoryShortcuts();
         void HandleFocusShortcut();
         void HandleGizmoShortcuts();
+        void CreateEntityFromHierarchy(HierarchyCreateKind kind);
         void DuplicateEntity(Entity source);
         void HandleViewportSelection();
         void HandleTransformGizmo();
@@ -61,8 +60,6 @@ namespace ProjectLight
 
         Engine& m_Engine;
         ProjectPaths m_ProjectPaths;
-        Shader m_MeshShader;
-        Mesh m_CubeMesh;
         std::unique_ptr<Scene> m_ActiveScene;
         Entity m_SelectedEntity;
         EntityPickMap m_EntityPickMap;
@@ -80,6 +77,6 @@ namespace ProjectLight
         Timestep m_LastTimestep;
         EditorCamera m_EditorCamera;
         GridRenderer m_GridRenderer;
-        DebugLineRenderer m_DebugLineRenderer;
+        EditorSceneRenderer m_SceneRenderer;
     };
 }

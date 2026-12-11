@@ -943,7 +943,7 @@ namespace ProjectLight
         EXPECT_EQ(scene.GetEntityUUID(entity), identity);
         EXPECT_EQ(scene.GetEntityName(entity), "Cube");
         EXPECT_FLOAT_EQ(scene.GetEntityTransform(entity).Translation.x, 5.0F);
-        EXPECT_EQ(scene.GetComponent<MeshRendererComponent>(entity).MeshResource, nullptr);
+        EXPECT_FALSE(scene.GetComponent<MeshRendererComponent>(entity).MeshAsset.IsValid());
     }
 
     TEST(EditHistoryTests, AllThreeEditTypesShareChronologicalUndoOrder) {

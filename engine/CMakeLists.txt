@@ -9,10 +9,10 @@ add_library(ProjectLightEngine STATIC
     src/Input/Input.cpp
     src/Math/ModelMatrix.cpp
     src/Math/Ray.cpp
-    src/Renderer/DebugLineRenderer.cpp
     src/Renderer/Framebuffer.cpp
     src/Renderer/IndexBuffer.cpp
     src/Renderer/Mesh.cpp
+    src/Renderer/MeshResourceCache.cpp
     src/Renderer/PrimitiveGeometry.cpp
     src/Renderer/RendererDebug.cpp
     src/Renderer/Renderer.cpp
@@ -25,6 +25,7 @@ add_library(ProjectLightEngine STATIC
     src/Assets/AssetMetadata.cpp
     src/Assets/AssetRegistry.cpp
     src/Scene/SceneSerializer.cpp
+    src/Renderer/LineRenderer.cpp
 )
 
 target_include_directories(ProjectLightEngine

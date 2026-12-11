@@ -9,6 +9,7 @@
 #include <system_error>
 #include <utility>
 
+#include "ProjectLight/Editor/Assets/EditorScenePaths.h"
 #include "ProjectLight/Scene/Scene.h"
 #include "ProjectLight/Scene/SceneSerializer.h"
 
@@ -17,18 +18,55 @@ namespace ProjectLight
     EditorFileActions::EditorFileActions(ProjectPaths paths) : m_ProjectPaths(std::move(paths)) {}
 
     std::unique_ptr<Scene>
-    EditorFileActions::OnImGuiRender(EditorMenuAction action, const Scene& activeScene,
-                                     const std::filesystem::path& currentRelativeDirectory) {
+    EditorFileActions::OpenExistingScene(const std::filesystem::path& relativePath,
+                                         std::string& error) {
+        namespace fs = std::filesystem;
+        error.clear();
+
+        try {
+            const auto path = m_ProjectPaths.ResolveAssetPath(relativePath);
+            if (!path) {
+                error = "Scene path must stay inside Assets.";
+                return nullptr;
+            }
+
+            std::error_code fileError;
+            const bool exists = fs::exists(*path, fileError);
+            if (fileError) {
+                error = "Could not inspect scene: " + fileError.message();
+                return nullptr;
+            }
+            if (!exists) {
+                return nullptr;
+            }
+
+            std::unique_ptr<Scene> scene = SceneSerializer::Load(*path, error);
+            if (scene) {
+                m_ScenePath = *path;
+            }
+            return scene;
+        } catch (const fs::filesystem_error& exception) {
+            error = exception.what();
+            return nullptr;
+        }
+    }
+
+    const std::optional<std::filesystem::path>& EditorFileActions::GetScenePath() const noexcept {
+        return m_ScenePath;
+    }
+
+    std::unique_ptr<Scene> EditorFileActions::OnImGuiRender(EditorMenuAction action,
+                                                            const Scene& activeScene) {
         m_SceneSavedThisFrame = false;
         HandleSave(action, activeScene);
+
         std::unique_ptr<Scene> replacement = DrawNew(action);
-        if (auto openedScene = DrawOpen(action, currentRelativeDirectory)) {
+        if (auto openedScene = DrawOpen(action)) {
             replacement = std::move(openedScene);
         }
 
-        DrawSaveAs(action, activeScene, currentRelativeDirectory);
+        DrawSaveAs(action, activeScene);
         DrawFailure();
-
         return replacement;
     }
 
@@ -88,10 +126,9 @@ namespace ProjectLight
         }
     }
 
-    bool EditorFileActions::TrySaveAs(const Scene& scene,
-                                      const std::filesystem::path& currentRelativeDirectory) {
+    bool EditorFileActions::TrySaveAs(const Scene& scene) {
         namespace fs = std::filesystem;
-        const auto path = ResolveScenePathFromInput(currentRelativeDirectory);
+        const auto path = ResolveScenePathFromInput();
         if (!path) {
             return false;
         }
@@ -116,8 +153,7 @@ namespace ProjectLight
         }
     }
 
-    void EditorFileActions::DrawSaveAs(EditorMenuAction action, const Scene& activeScene,
-                                       const std::filesystem::path& currentRelativeDirectory) {
+    void EditorFileActions::DrawSaveAs(EditorMenuAction action, const Scene& activeScene) {
         if (action == EditorMenuAction::SaveSceneAs) {
             m_Input = m_ScenePath ? m_ScenePath->stem().string() : "Untitled";
             m_Error.clear();
@@ -128,7 +164,7 @@ namespace ProjectLight
         }
 
         const std::filesystem::path folder =
-            m_ProjectPaths.GetAssetRoot() / currentRelativeDirectory;
+            m_ProjectPaths.GetAssetRoot() / EditorScenePaths::ScenesDirectory;
         ImGui::TextWrapped("Folder: %s", folder.string().c_str());
 
         ImGui::AlignTextToFramePadding();
@@ -141,7 +177,7 @@ namespace ProjectLight
         if (!m_Error.empty()) {
             ImGui::TextWrapped("%s", m_Error.c_str());
         }
-        if (ImGui::Button("Save") && TrySaveAs(activeScene, currentRelativeDirectory)) {
+        if (ImGui::Button("Save") && TrySaveAs(activeScene)) {
             ImGui::CloseCurrentPopup();
         }
 
@@ -153,8 +189,7 @@ namespace ProjectLight
         ImGui::EndPopup();
     }
 
-    std::optional<std::filesystem::path> EditorFileActions::ResolveScenePathFromInput(
-        const std::filesystem::path& currentRelativeDirectory) {
+    std::optional<std::filesystem::path> EditorFileActions::ResolveScenePathFromInput() {
         namespace fs = std::filesystem;
         m_Error.clear();
 
@@ -170,7 +205,8 @@ namespace ProjectLight
         }
 
         try {
-            const auto path = m_ProjectPaths.ResolveAssetPath(currentRelativeDirectory / fileName);
+            const auto path = m_ProjectPaths.ResolveAssetPath(
+                std::filesystem::path{EditorScenePaths::ScenesDirectory} / fileName);
             if (!path) {
                 m_Error = "Scene path must stay inside the Assets folder.";
             }
@@ -181,10 +217,9 @@ namespace ProjectLight
         }
     }
 
-    std::unique_ptr<Scene>
-    EditorFileActions::TryOpen(const std::filesystem::path& currentRelativeDirectory) {
+    std::unique_ptr<Scene> EditorFileActions::TryOpen() {
         namespace fs = std::filesystem;
-        const auto path = ResolveScenePathFromInput(currentRelativeDirectory);
+        const auto path = ResolveScenePathFromInput();
         if (!path) {
             return {};
         }
@@ -219,9 +254,7 @@ namespace ProjectLight
         return replacement;
     }
 
-    std::unique_ptr<Scene>
-    EditorFileActions::DrawOpen(EditorMenuAction action,
-                                const std::filesystem::path& currentRelativeDirectory) {
+    std::unique_ptr<Scene> EditorFileActions::DrawOpen(EditorMenuAction action) {
         if (action == EditorMenuAction::OpenScene) {
             m_Input.clear();
             m_Error.clear();
@@ -232,7 +265,7 @@ namespace ProjectLight
         }
 
         const std::filesystem::path folder =
-            m_ProjectPaths.GetAssetRoot() / currentRelativeDirectory;
+            m_ProjectPaths.GetAssetRoot() / EditorScenePaths::ScenesDirectory;
         ImGui::TextWrapped("Folder: %s", folder.string().c_str());
         ImGui::TextWrapped("Opening replaces the current scene and discards unsaved edits.");
 
@@ -249,7 +282,7 @@ namespace ProjectLight
 
         std::unique_ptr<Scene> replacement;
         if (ImGui::Button("Open")) {
-            replacement = TryOpen(currentRelativeDirectory);
+            replacement = TryOpen();
             if (replacement) {
                 ImGui::CloseCurrentPopup();
             }

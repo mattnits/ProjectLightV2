@@ -17,27 +17,24 @@ namespace ProjectLight
     public:
         explicit EditorFileActions(ProjectPaths paths);
 
-        // Returns a replacement scene only when New or Open succeeds.
         [[nodiscard]] std::unique_ptr<Scene>
-        OnImGuiRender(EditorMenuAction action, const Scene& activeScene,
-                      const std::filesystem::path& currentRelativeDirectory);
+        OpenExistingScene(const std::filesystem::path& relativePath, std::string& error);
+        // Returns a replacement scene only when New or Open succeeds.
+        [[nodiscard]] std::unique_ptr<Scene> OnImGuiRender(EditorMenuAction action,
+                                                           const Scene& activeScene);
         [[nodiscard]] bool WasSceneSavedThisFrame() const noexcept;
+        [[nodiscard]] const std::optional<std::filesystem::path>& GetScenePath() const noexcept;
 
     private:
         [[nodiscard]] std::unique_ptr<Scene> DrawNew(EditorMenuAction action);
         [[nodiscard]] bool SaveTo(const Scene& scene, const std::filesystem::path& path);
         void HandleSave(EditorMenuAction& action, const Scene& activeScene);
-        [[nodiscard]] bool TrySaveAs(const Scene& scene,
-                                     const std::filesystem::path& currentRelativeDirectory);
-        void DrawSaveAs(EditorMenuAction action, const Scene& activeScene,
-                        const std::filesystem::path& currentRelativeDirectory);
+        [[nodiscard]] bool TrySaveAs(const Scene& scene);
+        void DrawSaveAs(EditorMenuAction action, const Scene& activeScene);
 
-        [[nodiscard]] std::optional<std::filesystem::path>
-        ResolveScenePathFromInput(const std::filesystem::path& currentRelativeDirectory);
-        [[nodiscard]] std::unique_ptr<Scene>
-        TryOpen(const std::filesystem::path& currentRelativeDirectory);
-        [[nodiscard]] std::unique_ptr<Scene>
-        DrawOpen(EditorMenuAction action, const std::filesystem::path& currentRelativeDirectory);
+        [[nodiscard]] std::optional<std::filesystem::path> ResolveScenePathFromInput();
+        [[nodiscard]] std::unique_ptr<Scene> TryOpen();
+        [[nodiscard]] std::unique_ptr<Scene> DrawOpen(EditorMenuAction action);
         void DrawFailure();
 
         ProjectPaths m_ProjectPaths;

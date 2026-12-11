@@ -6,10 +6,14 @@
 #include <cstdint>
 #include <string>
 
+#include "ProjectLight/Assets/AssetHandle.h"
+#include "ProjectLight/Renderer/MeshResourceCache.h"
+
 namespace ProjectLight
 {
     class Shader;
     class VertexArray;
+    class Mesh;
 
     enum class PrimitiveTopology
     {
@@ -68,6 +72,7 @@ namespace ProjectLight
         [[nodiscard]] const RendererCapabilities& GetCapabilities() const;
         [[nodiscard]] const RendererPerformanceMeasurements& GetPerformanceMeasurements() const;
         [[nodiscard]] const RendererStatistics& GetStatistics() const;
+        [[nodiscard]] const Mesh* ResolveMesh(AssetHandle handle) const;
 
     private:
         RendererCapabilities m_Capabilities;
@@ -79,5 +84,7 @@ namespace ProjectLight
         std::size_t m_CurrentGpuTimeQuery{};
         bool m_HasSubmittedGpuTimeQuery{};
         std::chrono::steady_clock::time_point m_CpuFrameStart;
+
+        mutable MeshResourceCache m_MeshResources;
     };
 }

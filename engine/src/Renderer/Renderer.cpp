@@ -201,4 +201,8 @@ namespace ProjectLight
         return m_Statistics;
     }
 
+    const Mesh* Renderer::ResolveMesh(AssetHandle handle) const {
+        return m_MeshResources.Resolve(handle);
+    }
+
 }

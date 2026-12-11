@@ -4,7 +4,7 @@
 
 namespace ProjectLight
 {
-    struct DebugLine
+    struct LineSegment
     {
         glm::vec3 Start{0.0F};
         glm::vec3 End{0.0F};

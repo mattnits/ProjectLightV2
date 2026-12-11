@@ -155,7 +155,7 @@ namespace ProjectLight
         EXPECT_EQ(scene.GetEntityTransform(restored).Scale, (glm::vec3{2.0F, 3.0F, 4.0F}));
         ASSERT_TRUE(scene.HasComponent<MeshRendererComponent>(restored));
         EXPECT_FALSE(scene.GetComponent<MeshRendererComponent>(restored).IsVisible);
-        EXPECT_EQ(scene.GetComponent<MeshRendererComponent>(restored).MeshResource, nullptr);
+        EXPECT_FALSE(scene.GetComponent<MeshRendererComponent>(restored).MeshAsset.IsValid());
     }
 
     TEST(DuplicateEntityEditTests, MixedEditsRedoAgainstRecreatedDuplicateInOrder) {

@@ -118,13 +118,13 @@ namespace ProjectLight
             for (const entt::entity handle : view) {
                 const MeshRendererComponent& meshRenderer =
                     m_Registry.get<MeshRendererComponent>(handle);
-                if (!meshRenderer.IsVisible || meshRenderer.MeshResource == nullptr) {
+                if (!meshRenderer.IsVisible || !meshRenderer.MeshAsset.IsValid()) {
                     continue;
                 }
 
                 const Entity entity{handle, *this};
                 const glm::mat4 worldMatrix = GetWorldTransformMatrix(entity);
-                function(entity, *meshRenderer.MeshResource, worldMatrix);
+                function(entity, meshRenderer.MeshAsset, worldMatrix);
             }
         }
 

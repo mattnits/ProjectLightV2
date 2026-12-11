@@ -4,9 +4,11 @@
 #include <system_error>
 
 #include "ProjectLight/Assets/ProjectPath.h"
+#include "ProjectLight/Editor/Assets/EditorScenePaths.h"
 
 namespace ProjectLight
 {
+
     std::error_code CreateAssetDirectory(const ProjectPaths& paths,
                                          const std::filesystem::path& relativeParent,
                                          const std::filesystem::path& directoryName) {
@@ -182,7 +184,7 @@ namespace ProjectLight
 
         try {
             const auto source = paths.ResolveAssetPath(sourceRelativePath);
-            const auto folder = paths.ResolveAssetPath(sourceRelativePath.parent_path());
+            const auto folder = paths.ResolveAssetPath(EditorScenePaths::ScenesDirectory);
             if (!source || !folder) {
                 return std::make_error_code(std::errc::permission_denied);
             }

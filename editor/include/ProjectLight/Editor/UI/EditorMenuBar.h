@@ -11,5 +11,5 @@ namespace ProjectLight
         SaveSceneAs
     };
 
-    [[nodiscard]] EditorMenuAction DrawEditorMenuBar(bool sceneDirty);
+    [[nodiscard]] EditorMenuAction DrawEditorMenuBar();
 }

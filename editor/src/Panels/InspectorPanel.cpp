@@ -82,7 +82,7 @@ namespace ProjectLight
                         ImGui::EndDisabled();
 
                         ImGui::Text("Mesh: %s",
-                                    meshRenderer.MeshResource != nullptr ? "Assigned" : "None");
+                                    meshRenderer.MeshAsset.IsValid() ? "Assigned" : "None");
                     }
                 }
 

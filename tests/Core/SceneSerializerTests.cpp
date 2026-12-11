@@ -147,7 +147,6 @@ namespace ProjectLight
         ASSERT_TRUE(loaded->HasComponent<MeshRendererComponent>(restoredEntity));
         const auto& restoredRenderer = loaded->GetComponent<MeshRendererComponent>(restoredEntity);
         EXPECT_EQ(restoredRenderer.MeshAsset.GetValue(), meshHandle);
-        EXPECT_EQ(restoredRenderer.MeshResource, nullptr);
         EXPECT_FALSE(restoredRenderer.IsVisible);
     }
 
@@ -484,7 +483,6 @@ namespace ProjectLight
         EXPECT_FALSE(loaded->HasComponent<MeshRendererComponent>(plainEntity));
         const auto& renderer = loaded->GetComponent<MeshRendererComponent>(meshEntity);
         EXPECT_EQ(renderer.MeshAsset.GetValue(), meshHandle);
-        EXPECT_EQ(renderer.MeshResource, nullptr);
         EXPECT_FALSE(renderer.IsVisible);
     }
 

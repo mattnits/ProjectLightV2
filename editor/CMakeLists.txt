@@ -5,6 +5,7 @@ add_executable(ProjectLightEditor
     src/Camera/EditorCamera.cpp
     src/Camera/EditorCameraPersistence.cpp
     src/History/EditHistory.cpp
+    src/Renderer/EditorSceneRenderer.cpp
     src/Renderer/GridRenderer.cpp
     src/Panels/HierarchyPanel.cpp
     src/Panels/InspectorPanel.cpp
@@ -15,6 +16,7 @@ add_executable(ProjectLightEditor
     src/Picking/ViewportCoords.cpp
     src/History/EntityTarget.cpp
     src/Panels/ContentBrowserPanel.cpp
+    src/UI/EditorFooterBar.cpp
     src/UI/EditorMenuBar.cpp
     src/UI/EditorMenuActions/EditorFileActions.cpp
 )

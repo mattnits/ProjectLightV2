@@ -823,7 +823,7 @@ namespace ProjectLight
         component.IsVisible = false;
 
         EXPECT_TRUE(scene.HasComponent<MeshRendererComponent>(entity));
-        EXPECT_EQ(component.MeshResource, nullptr);
+        EXPECT_FALSE(component.MeshAsset.IsValid());
         EXPECT_FALSE(scene.GetComponent<MeshRendererComponent>(entity).IsVisible);
 
         const Scene& readOnlyScene = scene;
@@ -892,6 +892,7 @@ namespace ProjectLight
         Scene scene;
         const Entity source = scene.CreateEntity();
         MeshRendererComponent& sourceRenderer = scene.AddComponent<MeshRendererComponent>(source);
+        sourceRenderer.MeshAsset = AssetHandle{42};
         sourceRenderer.IsVisible = false;
 
         const Entity duplicate = scene.DuplicateEntity(source);
@@ -899,7 +900,7 @@ namespace ProjectLight
         ASSERT_TRUE(scene.HasComponent<MeshRendererComponent>(duplicate));
         const MeshRendererComponent& duplicateRenderer =
             scene.GetComponent<MeshRendererComponent>(duplicate);
-        EXPECT_EQ(duplicateRenderer.MeshResource, sourceRenderer.MeshResource);
+        EXPECT_EQ(duplicateRenderer.MeshAsset, sourceRenderer.MeshAsset);
         EXPECT_EQ(duplicateRenderer.IsVisible, sourceRenderer.IsVisible);
     }
 

@@ -5,6 +5,7 @@
 
 #include "ProjectLight/Assets/ProjectPath.h"
 #include "ProjectLight/Core/Engine.h"
+#include "ProjectLight/Editor/Assets/EditorScenePaths.h"
 #include "ProjectLight/Editor/EditorApplication.h"
 #include "ProjectLight/Window/Window.h"
 
@@ -12,7 +13,9 @@ int main() {
 
     try {
         const std::filesystem::path projectRoot{PROJECTLIGHT_EDITOR_DEFAULT_PROJECT_DIR};
-        std::filesystem::create_directories(projectRoot / "Assets");
+        const std::filesystem::path assetRoot = projectRoot / "Assets";
+        std::filesystem::create_directories(assetRoot /
+                                            ProjectLight::EditorScenePaths::ScenesDirectory);
         ProjectLight::ProjectPaths paths{projectRoot, "Assets"};
 
         ProjectLight::WindowSpecification windowSpecification;

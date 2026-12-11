@@ -409,11 +409,13 @@ namespace ProjectLight
     }
 
     TEST_F(AssetFileOperationsTests, DuplicateSceneDoesNotOverwriteExistingFile) {
+        const fs::path scenesRoot = m_AssetRoot / "Scenes";
+        ASSERT_TRUE(fs::create_directory(scenesRoot));
         std::ofstream source{m_AssetRoot / "Level.plscene"};
         ASSERT_TRUE(source.is_open());
         source << "source";
         source.close();
-        std::ofstream destination{m_AssetRoot / "Level Copy.plscene"};
+        std::ofstream destination{scenesRoot / "Level Copy.plscene"};
         ASSERT_TRUE(destination.is_open());
         destination << "existing";
         destination.close();
@@ -422,7 +424,7 @@ namespace ProjectLight
         EXPECT_EQ(DuplicateSceneFile(paths, "Level.plscene", "Level Copy.plscene"),
                   std::errc::file_exists);
 
-        std::ifstream unchanged{m_AssetRoot / "Level Copy.plscene"};
+        std::ifstream unchanged{scenesRoot / "Level Copy.plscene"};
         ASSERT_TRUE(unchanged.is_open());
         std::string contents;
         unchanged >> contents;

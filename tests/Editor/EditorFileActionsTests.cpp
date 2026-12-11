@@ -51,7 +51,7 @@ namespace ProjectLight
                                              const char* expectedPopup, bool& popupOpen) {
                 ImGui::NewFrame();
                 ImGui::Begin("Test Host");
-                auto replacement = m_Actions->OnImGuiRender(action, scene, {});
+                auto replacement = m_Actions->OnImGuiRender(action, scene);
                 popupOpen = ImGui::IsPopupOpen(expectedPopup);
                 ImGui::End();
                 ImGui::Render();

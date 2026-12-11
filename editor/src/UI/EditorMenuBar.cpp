@@ -4,7 +4,7 @@
 
 namespace ProjectLight
 {
-    EditorMenuAction DrawEditorMenuBar(bool sceneDirty) {
+    EditorMenuAction DrawEditorMenuBar() {
         EditorMenuAction action = EditorMenuAction::None;
 
         if (ImGui::BeginMainMenuBar()) {
@@ -23,9 +23,7 @@ namespace ProjectLight
                 }
                 ImGui::EndMenu();
             }
-            if (sceneDirty) {
-                ImGui::TextUnformatted("* Unsaved changes");
-            }
+
             ImGui::EndMainMenuBar();
         }
 

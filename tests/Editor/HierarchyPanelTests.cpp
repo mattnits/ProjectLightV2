@@ -38,13 +38,15 @@ namespace ProjectLight
                 ImGui::SetNextWindowPos({20.0F, 20.0F}, ImGuiCond_Always);
                 ImGui::SetNextWindowSize({300.0F, 300.0F}, ImGuiCond_Always);
                 Entity duplicateRequest;
-                const bool destroyed = m_Panel.OnImGuiRender(scene, selected, duplicateRequest);
+                const bool destroyed =
+                    m_Panel.OnImGuiRender(scene, selected, duplicateRequest, m_LastCreateKind);
                 EXPECT_FALSE(duplicateRequest.IsValid());
                 ImGui::Render();
                 return destroyed;
             }
 
             HierarchyPanel m_Panel;
+            HierarchyCreateKind m_LastCreateKind = HierarchyCreateKind::None;
         };
     }
 
@@ -116,7 +118,7 @@ namespace ProjectLight
         EXPECT_FALSE(selected.IsValid());
     }
 
-    TEST_F(HierarchyPanelTests, CreatingEntityReportsSceneChange) {
+    TEST_F(HierarchyPanelTests, ClickingEmptyEntityReportsCreateRequest) {
         Scene scene;
         Entity selected;
 
@@ -139,13 +141,11 @@ namespace ProjectLight
 
         EXPECT_FALSE(DrawFrame(scene, selected, createItem, false));
         EXPECT_FALSE(DrawFrame(scene, selected, createItem, true));
-        EXPECT_TRUE(DrawFrame(scene, selected, createItem, false));
+        EXPECT_FALSE(DrawFrame(scene, selected, createItem, false));
+        EXPECT_EQ(m_LastCreateKind, HierarchyCreateKind::EmptyEntity);
 
         std::size_t rootCount = 0;
-        scene.ForEachRootEntity([&](Entity entity) {
-            EXPECT_EQ(scene.GetEntityName(entity), "Entity");
-            ++rootCount;
-        });
-        EXPECT_EQ(rootCount, 1U);
+        scene.ForEachRootEntity([&](Entity) { ++rootCount; });
+        EXPECT_EQ(rootCount, 0U);
     }
 }

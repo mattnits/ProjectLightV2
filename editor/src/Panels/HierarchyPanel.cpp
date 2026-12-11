@@ -10,9 +10,10 @@
 namespace ProjectLight
 {
     bool HierarchyPanel::OnImGuiRender(Scene& scene, Entity& selectedEntity,
-                                       Entity& entityToDuplicate) {
+                                       Entity& entityToDuplicate, HierarchyCreateKind& createKind) {
         bool sceneChanged = false;
         entityToDuplicate = {};
+        createKind = HierarchyCreateKind::None;
         Entity entityToDelete;
         if (ImGui::Begin("Hierarchy")) {
             scene.ForEachRootEntity([&](Entity entity) {
@@ -26,9 +27,24 @@ namespace ProjectLight
                 ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems;
 
             if (ImGui::BeginPopupContextWindow("HierarchyContext", popupFlags)) {
-                if (ImGui::MenuItem("Create Entity")) {
-                    static_cast<void>(scene.CreateEntity("Entity"));
-                    sceneChanged = true;
+                if (ImGui::MenuItem("Empty Entity")) {
+                    createKind = HierarchyCreateKind::EmptyEntity;
+                }
+
+                if (ImGui::BeginMenu("Primitives")) {
+                    if (ImGui::MenuItem("Cube")) {
+                        createKind = HierarchyCreateKind::Cube;
+                    }
+                    if (ImGui::MenuItem("Plane")) {
+                        createKind = HierarchyCreateKind::Plane;
+                    }
+                    if (ImGui::MenuItem("Cone")) {
+                        createKind = HierarchyCreateKind::Cone;
+                    }
+                    if (ImGui::MenuItem("Sphere")) {
+                        createKind = HierarchyCreateKind::Sphere;
+                    }
+                    ImGui::EndMenu();
                 }
 
                 ImGui::EndPopup();

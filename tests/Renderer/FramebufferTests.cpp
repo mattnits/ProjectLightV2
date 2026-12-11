@@ -13,11 +13,12 @@
 #include <memory>
 #include <stdexcept>
 
+#include "ProjectLight/Assets/DefaultMeshAssets.h"
 #include "ProjectLight/Core/Log.h"
 #include "ProjectLight/Editor/Picking/EntityPickMap.h"
 #include "ProjectLight/Math/BoundingBox.h"
-#include "ProjectLight/Renderer/DebugLineRenderer.h"
 #include "ProjectLight/Renderer/Framebuffer.h"
+#include "ProjectLight/Renderer/LineRenderer.h"
 #include "ProjectLight/Renderer/Mesh.h"
 #include "ProjectLight/Renderer/MeshData.h"
 #include "ProjectLight/Renderer/Renderer.h"
@@ -236,8 +237,8 @@ namespace ProjectLight
         const Entity nearEntity = scene.CreateEntity("Near");
         const Entity farEntity = scene.CreateEntity("Far");
         const Entity unassigned = scene.CreateEntity("Unassigned");
-        scene.AddComponent<MeshRendererComponent>(nearEntity).MeshResource = &mesh;
-        scene.AddComponent<MeshRendererComponent>(farEntity).MeshResource = &mesh;
+        scene.AddComponent<MeshRendererComponent>(nearEntity).MeshAsset = DefaultMeshAssets::Cube;
+        scene.AddComponent<MeshRendererComponent>(farEntity).MeshAsset = DefaultMeshAssets::Cube;
         static_cast<void>(scene.AddComponent<MeshRendererComponent>(unassigned));
         scene.GetEntityTransform(nearEntity).Translation.z = -0.25F;
         scene.GetEntityTransform(farEntity).Translation.z = 0.25F;
@@ -250,17 +251,16 @@ namespace ProjectLight
             framebuffer.SetPickingOutputEnabled(true);
             shader.SetMatrix4("u_ViewProjection", glm::mat4{1.0F});
             int submissions = 0;
-            scene.ForEachRenderable(
-                [&](Entity entity, const Mesh& renderedMesh, const glm::mat4& worldMatrix) {
-                    EXPECT_TRUE(scene.IsValid(entity));
-                    EXPECT_EQ(&renderedMesh, &mesh);
-                    const std::uint32_t pickingID = picking.Register(entity);
-                    shader.SetUInt("u_PickingID", pickingID);
-                    shader.SetMatrix4("u_Model", worldMatrix);
-                    renderer.DrawIndexed(shader, renderedMesh.GetVertexArray(),
-                                         PrimitiveTopology::Triangles);
-                    ++submissions;
-                });
+            scene.ForEachRenderable([&](Entity entity, AssetHandle meshAsset,
+                                        const glm::mat4& worldMatrix) {
+                EXPECT_TRUE(scene.IsValid(entity));
+                EXPECT_EQ(meshAsset, DefaultMeshAssets::Cube);
+                const std::uint32_t pickingID = picking.Register(entity);
+                shader.SetUInt("u_PickingID", pickingID);
+                shader.SetMatrix4("u_Model", worldMatrix);
+                renderer.DrawIndexed(shader, mesh.GetVertexArray(), PrimitiveTopology::Triangles);
+                ++submissions;
+            });
             framebuffer.SetPickingOutputEnabled(false);
             Framebuffer::Unbind();
             return submissions;
@@ -322,9 +322,9 @@ namespace ProjectLight
         EXPECT_EQ(mesh.GetBounds().Maximum, (glm::vec3{0.8F, 0.8F, 0.0F}));
     }
 
-    TEST_F(FramebufferTests, DebugBoxAppliesWorldTransformAndFlushDoesNotRepeatLines) {
+    TEST_F(FramebufferTests, SelectionBoxAppliesWorldTransformAndFlushDoesNotRepeatLines) {
         Renderer renderer;
-        DebugLineRenderer lines;
+        LineRenderer lines;
         const Framebuffer framebuffer{{32, 32, false}};
         const BoundingBox bounds{
             .Minimum = {-0.5F, -0.5F, -0.1F},
@@ -391,9 +391,9 @@ namespace ProjectLight
         Framebuffer::Unbind();
     }
 
-    TEST_F(FramebufferTests, DebugBoxPreservesMeshAndBackgroundPickingPixels) {
+    TEST_F(FramebufferTests, SelectionBoxPreservesMeshAndBackgroundPickingPixels) {
         Renderer renderer;
-        DebugLineRenderer lines;
+        LineRenderer lines;
         const Framebuffer framebuffer{{32, 32, true}};
         const Mesh mesh{CreateTriangleData()};
         const Shader shader = CreateMeshShader();

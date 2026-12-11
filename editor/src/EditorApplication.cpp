@@ -23,15 +23,18 @@
 #include <utility>
 
 #include "ImGuizmo.h"
+#include "ProjectLight/Assets/DefaultMeshAssets.h"
 #include "ProjectLight/Core/Engine.h"
 #include "ProjectLight/Core/Log.h"
+#include "ProjectLight/Editor/Assets/EditorScenePaths.h"
 #include "ProjectLight/Editor/Camera/EditorCameraPersistence.h"
 #include "ProjectLight/Editor/Picking/ViewportCoords.h"
+#include "ProjectLight/Editor/UI/EditorFooterBar.h"
 #include "ProjectLight/Editor/UI/EditorMenuBar.h"
 #include "ProjectLight/Input/Input.h"
 #include "ProjectLight/Math/BoundingBox.h"
 #include "ProjectLight/Math/Ray.h"
-#include "ProjectLight/Renderer/PrimitiveGeometry.h"
+#include "ProjectLight/Renderer/Mesh.h"
 #include "ProjectLight/Renderer/Renderer.h"
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
 #include "ProjectLight/Scene/SceneSerializer.h"
@@ -45,15 +48,6 @@ namespace ProjectLight
     namespace
     {
         const std::filesystem::path EditorCameraStatePath{"editor_camera.ini"};
-
-        const std::filesystem::path MeshVertexShaderPath =
-            std::filesystem::path{PROJECTLIGHT_EDITOR_SHADER_DIR} / "Mesh.vert";
-
-        const std::filesystem::path MeshFragmentShaderPath =
-            std::filesystem::path{PROJECTLIGHT_EDITOR_SHADER_DIR} / "Mesh.frag";
-
-        const glm::vec3 SelectionColor{1.0F, 0.6F, 0.1F};
-
         const float ImGuizmoSize = 0.25F;
         const float ImGuizmoLineTickness = 5.0F;
         const float ImGuizmoHatchedLineThickness =
@@ -65,16 +59,21 @@ namespace ProjectLight
 
     EditorApplication::EditorApplication(Engine& engine, ProjectPaths projectPaths)
         : m_Engine(engine), m_ProjectPaths(std::move(projectPaths)),
-          m_MeshShader(Shader::FromFiles(MeshVertexShaderPath, MeshFragmentShaderPath)),
-          m_CubeMesh(PrimitiveGeometry::CreateCube(3)), m_ActiveScene(std::make_unique<Scene>()),
-          m_ContentBrowser(m_ProjectPaths), m_FileActions(m_ProjectPaths) {
+          m_ActiveScene(std::make_unique<Scene>()), m_ContentBrowser(m_ProjectPaths),
+          m_FileActions(m_ProjectPaths) {
 
-        m_SelectedEntity = m_ActiveScene->CreateEntity("Cube");
-        static_cast<void>(m_ActiveScene->AddComponent<MeshRendererComponent>(
-            m_SelectedEntity, MeshRendererComponent{
-                                  .MeshResource = &m_CubeMesh,
-                              }));
-        static_cast<void>(m_ActiveScene->CreateEntity("No Mesh Entity"));
+        // For now I just want my playground scene being opened
+        // I dont want this application to hold any objects specifically,
+        // only objects tied to a scene to keep this clean
+        const std::filesystem::path playgroundPath =
+            std::filesystem::path{EditorScenePaths::ScenesDirectory} / "Playground.plscene";
+
+        std::string error;
+        if (auto playground = m_FileActions.OpenExistingScene(playgroundPath, error)) {
+            m_ActiveScene = std::move(playground);
+        } else if (!error.empty()) {
+            Log::Warn("Could not open Playground scene: {}", error);
+        }
     }
 
     void EditorApplication::OnStart() {
@@ -110,14 +109,13 @@ namespace ProjectLight
         ImGui::NewFrame();
         ImGuizmo::BeginFrame();
 
-        const EditorMenuAction menuAction = DrawEditorMenuBar(m_SceneDirty);
+        const EditorMenuAction menuAction = DrawEditorMenuBar();
         SetDefaultContainerDocks();
 
-        if (std::unique_ptr<Scene> replacement = m_FileActions.OnImGuiRender(
-                menuAction, *m_ActiveScene, m_ContentBrowser.GetCurrentRelativeDirectory())) {
+        if (std::unique_ptr<Scene> replacement =
+                m_FileActions.OnImGuiRender(menuAction, *m_ActiveScene)) {
             ReplaceActiveScene(std::move(replacement));
         }
-
         if (m_FileActions.WasSceneSavedThisFrame()) {
             m_SceneDirty = false;
         }
@@ -126,9 +124,14 @@ namespace ProjectLight
 
         const Entity previousSelection = m_SelectedEntity;
         Entity entityToDuplicate;
-        if (m_Hierarchy.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, entityToDuplicate)) {
+        HierarchyCreateKind createKind = HierarchyCreateKind::None;
+        if (m_Hierarchy.OnImGuiRender(*m_ActiveScene, m_SelectedEntity, entityToDuplicate,
+                                      createKind)) {
             m_EditHistory.Clear();
             m_SceneDirty = true;
+        }
+        if (createKind != HierarchyCreateKind::None) {
+            CreateEntityFromHierarchy(createKind);
         }
         if (m_ActiveScene->IsValid(entityToDuplicate)) {
             DuplicateEntity(entityToDuplicate);
@@ -174,30 +177,10 @@ namespace ProjectLight
 
         m_EntityPickMap.Clear();
         m_Viewport.SetPickingOutputEnabled(true);
-        m_MeshShader.SetMatrix4("u_ViewProjection", viewProjectionMatrix);
-
-        m_ActiveScene->ForEachRenderable([&](Entity entity, const Mesh& mesh,
-                                             const glm::mat4& worldMatrix) {
-            const std::uint32_t pickingID = m_EntityPickMap.Register(entity);
-            m_MeshShader.SetUInt("u_PickingID", pickingID);
-            m_MeshShader.SetMatrix4("u_Model", worldMatrix);
-
-            renderer.DrawIndexed(m_MeshShader, mesh.GetVertexArray(), PrimitiveTopology::Triangles);
-
-            if (entity == m_SelectedEntity) {
-                BoundingBox bounds = mesh.GetBounds();
-                const glm::vec3 padding =
-                    (bounds.Maximum - bounds.Minimum) * 0.005F + glm::vec3{0.001F};
-
-                bounds.Minimum -= padding;
-                bounds.Maximum += padding;
-
-                m_DebugLineRenderer.AddBoundingBox(bounds, worldMatrix, SelectionColor);
-            }
-        });
-
+        m_SceneRenderer.RenderMeshes(renderer, *m_ActiveScene, viewProjectionMatrix,
+                                     m_SelectedEntity, m_EntityPickMap);
         m_Viewport.SetPickingOutputEnabled(false);
-        m_DebugLineRenderer.Flush(m_Engine.GetRenderer(), viewProjectionMatrix);
+        m_SceneRenderer.FlushSelectionOutline(renderer, viewProjectionMatrix);
 
         m_Viewport.EndRender();
 
@@ -207,6 +190,7 @@ namespace ProjectLight
         }
         m_PerformancePanel.OnImGuiRender(renderer.GetStatistics(),
                                          renderer.GetPerformanceMeasurements(), m_LastTimestep);
+        DrawEditorFooterBar(m_FileActions.GetScenePath(), m_SceneDirty);
 
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -372,10 +356,11 @@ namespace ProjectLight
         glm::vec3 target = glm::vec3(world[3]);
 
         if (m_ActiveScene->HasComponent<MeshRendererComponent>(m_SelectedEntity)) {
-            const auto& renderer =
+            const auto& meshRenderer =
                 m_ActiveScene->GetComponent<MeshRendererComponent>(m_SelectedEntity);
-            if (renderer.MeshResource != nullptr) {
-                const BoundingBox& bounds = renderer.MeshResource->GetBounds();
+            const Mesh* mesh = m_Engine.GetRenderer().ResolveMesh(meshRenderer.MeshAsset);
+            if (mesh != nullptr) {
+                const BoundingBox& bounds = mesh->GetBounds();
                 const glm::vec3 localCenter = (bounds.Minimum + bounds.Maximum) * 0.5F;
                 target = glm::vec3(world * glm::vec4(localCenter, 1.0F));
             }
@@ -404,6 +389,51 @@ namespace ProjectLight
         } else if (scaleRequested) {
             m_Viewport.SetGizmoOperation(GizmoOperation::Scale);
         }
+    }
+
+    void EditorApplication::CreateEntityFromHierarchy(HierarchyCreateKind kind) {
+        const char* name = "Empty Entity";
+        AssetHandle meshAsset{};
+
+        switch (kind) {
+        case HierarchyCreateKind::None: {
+            return;
+        }
+        case HierarchyCreateKind::EmptyEntity: {
+            break;
+        }
+        case HierarchyCreateKind::Cube: {
+            name = "Cube";
+            meshAsset = DefaultMeshAssets::Cube;
+            break;
+        }
+        case HierarchyCreateKind::Plane: {
+            name = "Plane";
+            meshAsset = DefaultMeshAssets::Plane;
+            break;
+        }
+        case HierarchyCreateKind::Cone: {
+            name = "Cone";
+            meshAsset = DefaultMeshAssets::Cone;
+            break;
+        }
+        case HierarchyCreateKind::Sphere: {
+            name = "Sphere";
+            meshAsset = DefaultMeshAssets::Sphere;
+            break;
+        }
+        }
+        const Entity created = m_ActiveScene->CreateEntity(name);
+
+        if (meshAsset.IsValid()) {
+            MeshRendererComponent& meshRenderer =
+                m_ActiveScene->AddComponent<MeshRendererComponent>(created);
+            meshRenderer.MeshAsset = meshAsset;
+        }
+
+        m_SelectedEntity = created;
+        m_EditHistory.Clear();
+        m_SceneDirty = true;
     }
 
     void EditorApplication::DuplicateEntity(Entity source) {
