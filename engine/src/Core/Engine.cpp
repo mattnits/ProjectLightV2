@@ -64,7 +64,12 @@ namespace ProjectLight
         return m_Input;
     }
 
+    Renderer& Engine::GetRenderer() {
+        return m_Renderer;
+    }
+
     const Renderer& Engine::GetRenderer() const {
         return m_Renderer;
     }
+
 }

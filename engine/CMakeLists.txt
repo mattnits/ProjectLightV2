@@ -1,5 +1,8 @@
 add_library(ProjectLightEngine STATIC
     src/Assets/AssetFileType.cpp
+    src/Assets/AssetMetadata.cpp
+    src/Assets/AssetRegistry.cpp
+    src/Assets/ImageLoader.cpp
     src/Assets/ProjectPath.cpp
     src/Camera/Camera.cpp
     src/Core/Engine.cpp
@@ -11,21 +14,20 @@ add_library(ProjectLightEngine STATIC
     src/Math/Ray.cpp
     src/Renderer/Framebuffer.cpp
     src/Renderer/IndexBuffer.cpp
+    src/Renderer/LineRenderer.cpp
     src/Renderer/Mesh.cpp
     src/Renderer/MeshResourceCache.cpp
+    src/Renderer/Texture2D.cpp
     src/Renderer/PrimitiveGeometry.cpp
     src/Renderer/RendererDebug.cpp
     src/Renderer/Renderer.cpp
     src/Renderer/Shader.cpp
     src/Renderer/VertexBuffer.cpp
     src/Renderer/VertexArray.cpp
-    src/Scene/Scene.cpp
     src/Scene/Entity.cpp
-    src/Window/Window.cpp
-    src/Assets/AssetMetadata.cpp
-    src/Assets/AssetRegistry.cpp
+    src/Scene/Scene.cpp
     src/Scene/SceneSerializer.cpp
-    src/Renderer/LineRenderer.cpp
+    src/Window/Window.cpp
 )
 
 target_include_directories(ProjectLightEngine
@@ -56,4 +58,5 @@ target_link_libraries(ProjectLightEngine
         glfw
         glad
         nlohmann_json::nlohmann_json
+        stb_image
 )

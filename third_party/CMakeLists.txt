@@ -30,3 +30,6 @@ add_library(imguizmo STATIC
 )
 target_include_directories(imguizmo PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/imguizmo/src)
 target_link_libraries(imguizmo PUBLIC imgui)
+
+add_library(stb_image STATIC stb_image.cpp)
+target_include_directories(stb_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/stb)

@@ -2,11 +2,14 @@
 
 #include <glad/glad.h>
 #include <limits>
+#include <memory>
 #include <stdexcept>
+#include <utility>
 
 #include "ProjectLight/Core/Log.h"
 #include "ProjectLight/Renderer/RendererDebug.h"
 #include "ProjectLight/Renderer/Shader.h"
+#include "ProjectLight/Renderer/Texture2D.h"
 #include "ProjectLight/Renderer/VertexArray.h"
 
 namespace ProjectLight
@@ -205,4 +208,11 @@ namespace ProjectLight
         return m_MeshResources.Resolve(handle);
     }
 
+    const Texture2D& Renderer::CreateTexture(const ImageData& image,
+                                             TextureSpecification specification) {
+        auto texture = std::make_unique<Texture2D>(image, specification);
+        const Texture2D& result = *texture;
+        m_Textures.push_back(std::move(texture));
+        return result;
+    }
 }

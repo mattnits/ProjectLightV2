@@ -4,16 +4,20 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
+#include <vector>
 
 #include "ProjectLight/Assets/AssetHandle.h"
 #include "ProjectLight/Renderer/MeshResourceCache.h"
+#include "ProjectLight/Renderer/Texture2D.h"
 
 namespace ProjectLight
 {
     class Shader;
     class VertexArray;
     class Mesh;
+    struct ImageData;
 
     enum class PrimitiveTopology
     {
@@ -73,6 +77,8 @@ namespace ProjectLight
         [[nodiscard]] const RendererPerformanceMeasurements& GetPerformanceMeasurements() const;
         [[nodiscard]] const RendererStatistics& GetStatistics() const;
         [[nodiscard]] const Mesh* ResolveMesh(AssetHandle handle) const;
+        [[nodiscard]] const Texture2D& CreateTexture(const ImageData& image,
+                                                     TextureSpecification specification = {});
 
     private:
         RendererCapabilities m_Capabilities;
@@ -86,5 +92,6 @@ namespace ProjectLight
         std::chrono::steady_clock::time_point m_CpuFrameStart;
 
         mutable MeshResourceCache m_MeshResources;
+        std::vector<std::unique_ptr<Texture2D>> m_Textures;
     };
 }

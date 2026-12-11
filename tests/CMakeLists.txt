@@ -16,6 +16,7 @@ add_executable(ProjectLightTests
     Core/EngineTests.cpp
     Core/SmokeTest.cpp
     Core/FrameTimerTests.cpp
+    Core/ImageLoaderTests.cpp
     Core/InputTests.cpp
     Core/MeshTests.cpp
     Core/ModelMatrixTests.cpp
@@ -42,6 +43,7 @@ add_executable(ProjectLightTests
 target_include_directories(ProjectLightTests
     PRIVATE
         ${PROJECT_SOURCE_DIR}/editor/include
+        ${PROJECT_SOURCE_DIR}/third_party/stb
 )
 
 target_link_libraries(ProjectLightTests
@@ -62,6 +64,7 @@ if(PROJECTLIGHT_BUILD_OPENGL_TESTS)
     add_executable(ProjectLightOpenGLTests
         ${PROJECT_SOURCE_DIR}/editor/src/Picking/EntityPickMap.cpp
         Renderer/FramebufferTests.cpp
+        Renderer/Texture2DTests.cpp
     )
 
     target_include_directories(ProjectLightOpenGLTests PRIVATE

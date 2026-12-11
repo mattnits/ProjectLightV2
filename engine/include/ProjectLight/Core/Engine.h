@@ -17,6 +17,7 @@ namespace ProjectLight
 
         Window& GetWindow();
         const Input& GetInput() const;
+        [[nodiscard]] Renderer& GetRenderer();
         [[nodiscard]] const Renderer& GetRenderer() const;
 
     private:
