@@ -1,4 +1,6 @@
 add_library(ProjectLightEngine STATIC
+    src/Assets/AssetFileType.cpp
+    src/Assets/ProjectPath.cpp
     src/Camera/Camera.cpp
     src/Core/Engine.cpp
     src/Core/FrameTimer.cpp
@@ -20,6 +22,9 @@ add_library(ProjectLightEngine STATIC
     src/Scene/Scene.cpp
     src/Scene/Entity.cpp
     src/Window/Window.cpp
+    src/Assets/AssetMetadata.cpp
+    src/Assets/AssetRegistry.cpp
+    src/Scene/SceneSerializer.cpp
 )
 
 target_include_directories(ProjectLightEngine
@@ -37,6 +42,10 @@ target_compile_features(ProjectLightEngine
         cxx_std_20
 )
 
+if(MSVC)
+    target_compile_options(ProjectLightEngine PUBLIC /EHsc)
+endif()
+
 target_link_libraries(ProjectLightEngine
     PUBLIC
         EnTT::EnTT
@@ -45,4 +54,5 @@ target_link_libraries(ProjectLightEngine
     PRIVATE
         glfw
         glad
+        nlohmann_json::nlohmann_json
 )

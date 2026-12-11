@@ -39,6 +39,7 @@ namespace ProjectLight
         }
 
         m_NextEditIndex = m_Edits.size();
+        ++m_ChangeRevision;
     }
 
     void EditHistory::RecordAppliedEdit(TransformEdit edit) {
@@ -83,6 +84,7 @@ namespace ProjectLight
         }
 
         --m_NextEditIndex;
+        ++m_ChangeRevision;
         return true;
     }
 
@@ -95,11 +97,16 @@ namespace ProjectLight
         }
 
         ++m_NextEditIndex;
+        ++m_ChangeRevision;
         return true;
     }
 
     bool EditHistory::HasActiveEdit() const {
         return m_ActiveEdit.has_value();
+    }
+
+    std::uint64_t EditHistory::GetChangeRevision() const noexcept {
+        return m_ChangeRevision;
     }
 
     bool EditHistory::BeginEdit(Scene& scene, Entity entity, const TransformComponent& before) {

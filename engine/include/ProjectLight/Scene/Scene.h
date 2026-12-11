@@ -5,6 +5,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -13,13 +14,13 @@
 #include "ProjectLight/Core/UUID.h"
 #include "ProjectLight/Scene/Components/MeshRendererComponent.h"
 #include "ProjectLight/Scene/Components/RelationshipComponent.h"
+#include "ProjectLight/Scene/Components/TagComponent.h"
 #include "ProjectLight/Scene/Components/TransformComponent.h"
+#include "ProjectLight/Scene/Components/UUIDComponent.h"
 #include "ProjectLight/Scene/Entity.h"
 
 namespace ProjectLight
 {
-    struct TagComponent;
-    struct UUIDComponent;
 
     class Scene
     {
@@ -139,6 +140,26 @@ namespace ProjectLight
                 }
 
                 function(Entity{handle, *this});
+            }
+        }
+
+        template <typename Function> void ForEachEntityData(Function&& function) const {
+            auto view = m_Registry.view<UUIDComponent>();
+
+            for (const entt::entity handle : view) {
+                const auto& uuid = view.get<UUIDComponent>(handle);
+                const auto& tag = m_Registry.get<TagComponent>(handle);
+                const auto& transform = m_Registry.get<TransformComponent>(handle);
+                const auto& relationship = m_Registry.get<RelationshipComponent>(handle);
+
+                std::optional<UUID> parentId;
+                if (relationship.Parent != entt::null) {
+                    parentId = m_Registry.get<UUIDComponent>(relationship.Parent).ID;
+                }
+
+                const MeshRendererComponent* meshRenderer =
+                    m_Registry.try_get<MeshRendererComponent>(handle);
+                function(uuid.ID, tag.Name, transform, parentId, meshRenderer);
             }
         }
 
